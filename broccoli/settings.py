@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (QColorDialog, QComboBox, QCompleter, QDialog, QFi
 from . import about, fontlist, ownicon, theme
 from .common import SUIT, Switch, hand, plain, style
 
-TABS = ["꾸미기", "뽀모도로", "블록", "창", "연동", "백업·정보"]
+TABS = ["꾸미기", "뽀모도로", "블록", "알림", "창", "연동", "백업·정보"]
 CAL_CATS = ["마감", "일정", "약속", "취미", "기념일", "기타"]
 
 
@@ -110,7 +110,7 @@ class Settings(QDialog):
             w = self.stack.widget(0)
             self.stack.removeWidget(w)
             w.deleteLater()
-        for maker in (self.page_look, self.page_pomo, self.page_blocks, self.page_window, self.page_link, self.page_backup):
+        for maker in (self.page_look, self.page_pomo, self.page_blocks, self.page_notes, self.page_window, self.page_link, self.page_backup):
             page, box = self.page()
             maker(box)
             box.addStretch(1)
@@ -439,6 +439,48 @@ class Settings(QDialog):
             self.store.put("preset", {"title": name.text().strip(), "cat": cat.currentData(), "minutes": length.value(),
                                       "order": p.get("order", 0) if p else len(self.store.presets())}, p["id"] if p else None)
             self.fill_presets()
+
+    # ── 알림 ──
+    def page_notes(self, box):
+        s, w = self.store, self.win
+        self.head(box, "알림", True)
+        box.addWidget(QLabel("화면 오른쪽 아래에 브로콜리 카드로 떠요. 윈도우 방해 금지와 상관없이 보여요.", objectName="sub", wordWrap=True))
+        self.switch(box, "note_on", "알림 켜기", True, lambda on: self.later())
+        if not s.get("note_on", True):
+            return
+        self.switch(box, "note_start", "블록 시작 알림", True)
+        pick = QComboBox()
+        for m, text in ((0, "시작할 때"), (5, "5분 전"), (10, "10분 전"), (15, "15분 전")):
+            pick.addItem(text, m)
+        pick.setCurrentIndex(max(0, pick.findData(s.get("note_before", 5))))
+        pick.activated.connect(lambda i: s.set("note_before", pick.itemData(i)))
+        self.line(box, "언제", pick)
+        self.switch(box, "note_next", "다음 블록 미리 알림", True, sub="지금 블록이 끝나기 5분 전에")
+        self.switch(box, "note_habit", "루틴 알림", True, sub="정한 시각까지 못 채운 루틴만")
+        clock = QComboBox()
+        for hh in range(6, 24):
+            clock.addItem(f"{hh:02d}:00", f"{hh:02d}:00")
+        clock.setCurrentIndex(max(0, clock.findData(s.get("note_habit_time", "21:00"))))
+        clock.activated.connect(lambda i: s.set("note_habit_time", clock.itemData(i)))
+        self.line(box, "루틴 알림 시각", clock)
+        self.head(box, "카드")
+        self.switch(box, "note_sound", "알림 소리", True)
+        stay = QComboBox()
+        for sec, text in ((10, "10초 뒤 사라짐"), (30, "30초 뒤 사라짐"), (0, "누를 때까지 그대로")):
+            stay.addItem(text, sec)
+        stay.setCurrentIndex(max(0, stay.findData(s.get("note_stay", 30))))
+        stay.activated.connect(lambda i: s.set("note_stay", stay.itemData(i)))
+        self.line(box, "카드", stay)
+        off = s.get("note_off", [])
+        if off or s.get("note_mute") == __import__("datetime").date.today().isoformat():
+            names = {b["id"]: b["title"] for b in s.all("block").values()} | {h["id"]: h["title"] for h in s.habits()}
+            if off:
+                self.line(box, "알림 끈 것: " + ", ".join(names.get(k, "지운 것") for k in off),
+                          push("다시 켜기", lambda: (s.set("note_off", []), self.later())))
+            if s.get("note_mute"):
+                self.line(box, "오늘은 알림 그만", push("다시 켜기", lambda: (s.set("note_mute", None), self.later())))
+        if "notes" in w.actions_:
+            self.line(box, "어떻게 뜨는지", push("시험 알림", lambda: w.actions_["notes"].test()))
 
     # ── 창 ──
     def page_window(self, box):

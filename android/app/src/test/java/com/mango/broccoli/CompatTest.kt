@@ -32,3 +32,19 @@ class CompatTest {
         assertEquals(want.getInt("tick"), s.tick(h, LocalDate.parse("2026-12-23")))
     }
 }
+
+/** 알림 시각·종류가 PC(notes.py)와 같은지 */
+class NotesCompatTest {
+    @Test fun sameNotesAsPc() {
+        val ref = File("/tmp/bref/notes.json")
+        assumeTrue(ref.exists())
+        val want = JSONObject(ref.readText())
+        val s = testStore(File("/tmp/bref"))
+        for (key in want.keys()) {
+            val a = want.getJSONArray(key)
+            val exp = (0 until a.length()).map { a.getJSONArray(it).let { r -> "${r.getInt(0)} ${r.getString(1)} ${r.getString(2)}" } }
+            val got = Notes.triggers(s, LocalDate.parse(key)).map { "${it.at} ${it.key} ${it.kind}" }
+            assertEquals(key, exp, got)
+        }
+    }
+}

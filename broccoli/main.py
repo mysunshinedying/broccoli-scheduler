@@ -151,6 +151,8 @@ def main():
     from .updater import Updater
     update = Updater("브로콜리 스케줄러", store, tray, win.plain_css, leave)
     win.actions_["update"] = update
+    from .notes import Notes
+    win.actions_["notes"] = Notes(win)
     win.show()
     fontlist.start()
     QTimer.singleShot(1200, link)

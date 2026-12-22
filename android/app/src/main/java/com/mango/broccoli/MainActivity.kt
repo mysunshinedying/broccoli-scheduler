@@ -1,5 +1,7 @@
 package com.mango.broccoli
 
+import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -29,6 +31,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         SyncWorker.schedule(applicationContext)
+        if (Build.VERSION.SDK_INT >= 33 && Core.init(this).store.getBool("note_on", true) && !Notes.canPost(this))
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)  // 알림 허락 (안드로이드 13부터)
+        Notes.run(applicationContext)
         setContent {
             val systemDark = isSystemInDarkTheme()
             val pal = remember(app.lookRev, systemDark) { app.palette(systemDark) }
