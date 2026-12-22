@@ -197,7 +197,7 @@ class NowCard(QWidget):
         p, t, w = QPainter(self), self.win.t, self.win
         now, nxt = w.store.now_next()
         r = QRectF(self.rect())
-        p.fillRect(r, QColor(t["soft"]))
+        p.fillRect(r, w.back(t["soft"]))
         p.setPen(QColor(t["sub"]))
         p.setFont(font(10))
         pad = px(10)
@@ -419,16 +419,25 @@ class Side(QWidget):
         self.fit()
 
     def paintEvent(self, _):
-        QPainter(self).fillRect(self.rect(), QColor(self.win.t["side"]))
+        p = QPainter(self)
+        p.setCompositionMode(QPainter.CompositionMode_Source)  # 아래 바탕과 겹쳐 진해지지 않게 바꿔 칠한다
+        p.fillRect(self.rect(), self.win.back(self.win.t["side"]))
 
     def paint_date(self, _):
         p, t = QPainter(self.date), self.win.t
         today = dt.date.today()
         lunar = self.win.lunar(today)
+        now = dt.datetime.now()
+        p.setPen(QColor(t["side_ink"]))
+        p.setFont(font(12, 700))
+        clock = f"{now.hour:02d}:{now.minute:02d}"
+        room = p.fontMetrics().horizontalAdvance(clock)
+        p.drawText(self.date.rect(), Qt.AlignRight | Qt.AlignVCenter, clock)
         p.setPen(QColor(t["sub"]))
         p.setFont(font(11))
+        text = f"{today.month}월 {today.day}일 {WEEK[today.weekday()]}요일" + (f" · 음력 {lunar}" if lunar else "")
         p.drawText(self.date.rect(), Qt.AlignLeft | Qt.AlignVCenter,
-                   f"{today.month}월 {today.day}일 {WEEK[today.weekday()]}요일" + (f" · 음력 {lunar}" if lunar else ""))
+                   p.fontMetrics().elidedText(text, Qt.ElideRight, self.date.width() - room - px(8)))
 
 
 class Handle(QWidget):
@@ -681,8 +690,9 @@ class Window(QWidget):
         store.on_change = self.changed
         QShortcut(QKeySequence.Undo, self, self.undo)
         self.saver = QTimer(self, singleShot=True, interval=500, timeout=self.save_place)
-        self.clock = QTimer(self, interval=20000, timeout=self.minute)
-        self.clock.start()
+        self.clock = QTimer(self, singleShot=True, timeout=self.on_minute)  # 분이 바뀌는 순간에 맞춰 다시 그린다
+        self.clock.setTimerType(Qt.PreciseTimer)
+        self.clock.start(self.until_next_minute())
         self.keeper = QTimer(self, interval=150, timeout=self.keep_place)
         self.redraw_soon = QTimer(self, singleShot=True, interval=30, timeout=self.reload)
         self.day = dt.date.today()
@@ -725,6 +735,18 @@ class Window(QWidget):
     # ── 모양 ──
     def name(self):
         return "브로콜리 스케줄러"
+
+    def back(self, color):
+        """바탕 색에 진하기(투명도)를 입힌다. 글씨·블록·그림은 그대로 선명하다 (캘린더·투두와 같은 방식)."""
+        c = QColor(color)
+        c.setAlphaF(max(.02, self.store.get("alpha", 100) / 100))
+        return c
+
+    def set_alpha(self, v):
+        self.store.set("alpha", v)
+        self.update()
+        for w in (self.side, self.side.now, self.mini_view.body):
+            w.update()
 
     def plain_css(self):
         return style(plain(self.t["dark"]))
@@ -853,7 +875,7 @@ class Window(QWidget):
         p, t = QPainter(self), self.t
         whole = self.rect().adjusted(self.pad, self.pad, -self.pad, -self.pad)
         p.setCompositionMode(QPainter.CompositionMode_Source)
-        p.fillRect(whole, QColor(t["body"]))
+        p.fillRect(whole, self.back(t["body"]))
         p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         p.setPen(QColor(t["line"]))
         p.drawRect(whole.adjusted(0, 0, -1, -1))
@@ -870,6 +892,15 @@ class Window(QWidget):
         self.main.fill_chips()
         for w in (self.main.week, self.main.head, self.side.now, self.side.habits, self.side.date, self.side.pomo.text):
             w.update()
+
+    @staticmethod
+    def until_next_minute():
+        now = dt.datetime.now()
+        return int((60 - now.second - now.microsecond / 1e6) * 1000) + 30
+
+    def on_minute(self):
+        self.minute()
+        self.clock.start(self.until_next_minute())
 
     def minute(self):
         if self.day != dt.date.today():

@@ -69,6 +69,13 @@ class VMenu(QFrame):
             grid.addWidget(QLabel(name, alignment=Qt.AlignCenter, objectName="sub"), i // 4 * 2 + 1, i % 4)
         box.addLayout(grid)
         box.addWidget(Switch(c, "어둡게", self.store.get("dark", False), self.set_dark))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("진하기"))
+        thick = QSlider(Qt.Horizontal, minimum=0, maximum=100, singleStep=5, pageStep=10, value=self.store.get("alpha", 100))
+        thick.setToolTip("바탕만 비치게 (글씨·블록·그림은 그대로)")
+        thick.valueChanged.connect(win.set_alpha)
+        row.addWidget(thick, 1)
+        box.addLayout(row)
 
         box.addSpacing(4)
         head = QHBoxLayout()
@@ -107,9 +114,15 @@ class VMenu(QFrame):
         hand(self)
 
     def show_below(self, button):
+        """버튼 아래에 연다. 화면 아래에 자리가 모자라면 버튼 위로, 그래도 모자라면 화면 안으로 밀어 넣는다."""
         self.adjustSize()
-        spot = button.mapToGlobal(QPoint(button.width() - self.width(), button.height() + 4))
-        self.move(spot)
+        area = (button.screen() or self.screen()).availableGeometry()
+        below = button.mapToGlobal(QPoint(button.width() - self.width(), button.height() + 4))
+        above = button.mapToGlobal(QPoint(button.width() - self.width(), -self.height() - 4))
+        spot = below if below.y() + self.height() <= area.bottom() or above.y() < area.top() else above
+        x = max(area.left(), min(spot.x(), area.right() - self.width()))
+        y = max(area.top(), min(spot.y(), area.bottom() - self.height()))
+        self.move(x, y)
         self.show()
 
     def closeEvent(self, e):
