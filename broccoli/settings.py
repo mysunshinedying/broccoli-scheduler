@@ -220,6 +220,8 @@ class Settings(QDialog):
         row.addStretch(1)
         box.addLayout(row)
         self.switch(box, "dark", "어둡게", False, lambda on: (w.apply_look(), self.later()))
+        box.addLayout(self.slider("진하기", s.get("alpha", 100), 0, 100, w.set_alpha))
+        box.addWidget(QLabel("바탕만 비치고 글씨·블록·그림은 그대로예요.", objectName="sub"))
         self.head(box, "색 직접 고르기")
         box.addWidget(QLabel("고른 테마에서 바탕·글자 같은 색을 하나씩 바꿀 수 있어요.", objectName="sub"))
         own = dict(s.get("own") or {})

@@ -232,7 +232,9 @@ class MiniView(QWidget):
     def paint_body(self, _):
         p, t, w, s = QPainter(self.body), self.win.t, self.body.width(), self.win.store
         p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.body.rect(), QColor(t["body"]))
+        p.setCompositionMode(QPainter.CompositionMode_Source)
+        p.fillRect(self.body.rect(), self.win.back(t["body"]))
+        p.setCompositionMode(QPainter.CompositionMode_SourceOver)
         now, nxt = s.now_next()
         clock = dt.datetime.now()
         minute = clock.hour * 60 + clock.minute
@@ -264,7 +266,7 @@ class MiniView(QWidget):
             p.setFont(font(15, 700))
             p.drawText(QRect(pad, px(21), w, px(22)), Qt.AlignLeft | Qt.AlignVCenter, "비어 있는 시간")
         y = self.body.height() - px(24)
-        p.fillRect(QRectF(0, y, w, px(24)), QColor(t["soft"]))
+        p.fillRect(QRectF(0, y, w, px(24)), self.win.back(t["soft"]))
         p.setFont(font(11))
         p.setPen(QColor(t["on_soft"]))
         if nxt:
