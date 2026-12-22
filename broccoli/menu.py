@@ -50,7 +50,8 @@ class VMenu(QFrame):
             b.clicked.connect(lambda _=False, v=view: (win.set_view(v), self.close()))
             row.addWidget(b)
         box.addLayout(row)
-        for text, act in (("주간 루틴 고치기  ›", win.edit_routines), ("루틴 고치기  ›", win.edit_habits)):
+        for text, act in (("주간 루틴 고치기  ›", win.edit_routines), ("루틴 고치기  ›", win.edit_habits),
+                          ("캘린더에서 가져오기  ›", win.import_calendar)):
             b = QPushButton(text, objectName="row")
             b.clicked.connect(lambda _=False, act=act: (self.close(), act()))
             box.addWidget(b)
@@ -80,6 +81,9 @@ class VMenu(QFrame):
         self.stickers.setSpacing(5)
         box.addLayout(self.stickers)
         self.fill_stickers()
+        pics = (win.side.picture, win.side.pomo)
+        box.addWidget(Switch(c, "그림 자동 넘기기", win.side.picture.slides.auto,
+                             lambda on: [pic.slides.set_auto(on) for pic in pics + (win.mini_view.band,)]))
         row = QHBoxLayout()
         row.addWidget(QLabel("그림 넘기는 간격"))
         self.choices = [(5, "5초"), (10, "10초"), (30, "30초"), (60, "1분"), (300, "5분"), (600, "10분"), (3600, "1시간")]

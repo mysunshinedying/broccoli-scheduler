@@ -8,6 +8,7 @@
 - change  루틴을 그날만 바꾼 것 (id = 루틴id@날짜) {block, date, action: skip|move|push|keep, start, end}
 - preset  자주 쓰는 블록 {title, cat, minutes}
 - habit   작은 루틴   {title, icon, kind: count|check|number, goal, unit, days, order}
+- calseen 캘린더에서 이미 가져온 일정 (id = calseen@캘린더id) {cal}. 가져온 일정은 once 블록이 된다 (from_cal, calcat)
 - tick    작은 루틴 체크 (id = 작은루틴id@날짜) {habit, date, value}
 """
 import datetime as dt
@@ -151,23 +152,32 @@ class Store:
             return weeks % 2 == 0
         return True
 
-    def calendar_blocks(self, day):
-        """토마토 캘린더에서 가져온 그날 일정 (시간이 있는 것, 고른 분류만)."""
-        if not self.get("cal_on", True):
-            return []
-        cats, base = set(self.get("cal_cats", [1, 2, 3])), self.get("cal_minutes", 60)
+    def calendar_events(self, first, last):
+        """가져오기 창에 보일 캘린더 일정: 시간이 있는 것, 고른 분류만, first~last 날짜. seen = 이미 가져온 적 있음."""
+        chosen, base = self.get("cal_cats"), self.get("cal_minutes", 60)
+        cats = None if chosen is None else set(chosen)  # 고른 적 없으면 전부
+        seen = {x["cal"] for x in self.all("calseen").values()}
         out = []
-        for cid, name, time_, cat in self.db.execute(
-                "SELECT id, name, time, cat FROM cal WHERE date=? AND deleted=0 AND time<>'' ORDER BY time", (day.isoformat(),)):
-            if cat not in cats:
+        for cid, date, name, time_, cat in self.db.execute(
+                "SELECT id, date, name, time, cat FROM cal WHERE date BETWEEN ? AND ? AND deleted=0 AND time<>'' ORDER BY date, time",
+                (first.isoformat(), last.isoformat())):
+            if cats is not None and cat not in cats:
                 continue
             try:
                 start = parse_hm(time_)
             except ValueError:
                 continue
             length = self.preset_minutes(name) or base
-            out.append(dict(id="cal:" + cid, title=name, cat=None, start=start, end=min(DAY, start + length), source="cal"))
+            out.append(dict(cal=cid, date=date, title=name, calcat=cat, start=start, end=min(DAY, start + length), seen=cid in seen))
         return out
+
+    def import_calendar(self, events):
+        """골라서 가져온 일정은 브로콜리의 '그날 블록'이 된다. 그 뒤로는 여기서 마음대로 고치고 지워도 되고,
+        한 번 가져온 일정은 다시 가져오지 않는다 (지웠어도)."""
+        for e in events:
+            self.put("once", {"date": e["date"], "title": e["title"], "cat": None, "calcat": e["calcat"],
+                              "start": e["start"], "end": e["end"], "from_cal": e["cal"]})
+            self.put("calseen", {"cal": e["cal"]}, f"calseen@{e['cal']}")
 
     def day(self, day, keep=False):
         """그날 보이는 블록들. 루틴 → 그날 바꾼 것 → 그날 넣은 것·캘린더 일정 → 겹치면 밀기.
@@ -187,7 +197,7 @@ class Store:
             if c.get("action") == "move":
                 r.update(start=c["start"], end=c["end"], choice="keep")
             routine.append(r)
-        fixed = [dict(o, source="once") for o in self.all("once").values() if o["date"] == iso] + self.calendar_blocks(day)
+        fixed = [dict(o, source="once") for o in self.all("once").values() if o["date"] == iso]
         placed, dropped = list(fixed), []
         hits = lambda a, b: a["start"] < b["end"] and b["start"] < a["end"]
         for r in sorted(routine, key=lambda r: (r["start"], r["end"])):

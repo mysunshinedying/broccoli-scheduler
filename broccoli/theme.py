@@ -17,6 +17,16 @@ CAT_COLORS = ["#FDE3AD", "#D8D2F7", "#BFE3C7", "#F6C9DC", "#CFE3FA", "#FDE3E3", 
 DARK_CAT_COLORS = ["#8C7340", "#5E5690", "#4E7D5A", "#8F5470", "#4F6F94", "#8E5252", "#5C5A62", "#86664D"]
 
 
+# 토마토 캘린더 분류 색 (마감, 일정, 약속, 취미, 기념일, 기타 / 미분류). 가져온 일정은 캘린더와 같은 색으로
+CAL_COLORS = ["#9E0000", "#86B4EC", "#EDC67E", "#86CBAE", "#B795D1", "#B9B4BF"]
+DARK_CAL_COLORS = ["#FF9FA2", "#9CC8FF", "#FFD98A", "#9BE3C4", "#D8B8F2", "#D9D5DF"]
+
+
+def cal_color(cat, dark):
+    colors = DARK_CAL_COLORS if dark else CAL_COLORS
+    return colors[cat] if 0 <= cat < len(colors) else ("#8A8590" if not dark else "#B9B4BF")
+
+
 def light(color):
     v = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     v = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in v]

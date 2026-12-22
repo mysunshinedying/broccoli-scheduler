@@ -27,6 +27,7 @@ class Link(QObject):
         self.win, self.store = win, store
         self.client, self.busy, self.again, self.round = None, False, False, 0
         self.error, self.last = None, None
+        self.want_cal, self.cal_round, self.after_cal = False, False, None
         self.key_path = store.folder / "firebase-key.json"
         self.finished.connect(self.done)
         self.soon = QTimer(singleShot=True, interval=1500, timeout=self.run)
@@ -70,6 +71,14 @@ class Link(QObject):
         self.key_path.unlink(missing_ok=True)
         self.changed.emit()
 
+    def fetch_calendar(self, then):
+        """캘린더 일정을 지금 받고, 다 받으면(또는 못 받아도) then(성공 여부)."""
+        self.want_cal, self.after_cal = True, then
+        if self.busy:
+            self.again = True
+        else:
+            self.run()
+
     def run(self):
         if not self.client:
             return
@@ -78,7 +87,9 @@ class Link(QObject):
             return
         self.busy = True
         self.changed.emit()
-        cal = self.store.get("cal_cursor") if self.store.get("cal_on", True) else False
+        cal = self.store.get("cal_cursor") if self.want_cal else False  # 캘린더는 가져오기를 누를 때만 받는다
+        self.cal_round = self.want_cal
+        self.want_cal = False
         args = self.client, self.store.dirty_rows(), self.store.get("sync_cursor"), cal, self.round
         threading.Thread(target=self.work, args=args, daemon=True).start()
 
@@ -109,6 +120,9 @@ class Link(QObject):
             if changed:
                 self.win.reload()
         self.changed.emit()
+        if self.cal_round and self.after_cal:
+            then, self.after_cal = self.after_cal, None
+            then(not error)
         if self.again:
             self.again = False
             self.soon.start()

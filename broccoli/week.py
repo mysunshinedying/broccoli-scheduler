@@ -132,10 +132,14 @@ class WeekView(QWidget):
                     p.drawEllipse(QPointF(x + px(2), y), px(3), px(3))
 
     def paint_block(self, p, r, blk, colors, t):
-        cal = blk["source"] == "cal"
-        fill = QColor(theme.mix("#FDE3E3", t["body"], .2) if cal and not t["dark"] else "#6E4747" if cal else colors.get(blk.get("cat"), t["soft"]))
+        cal = blk.get("calcat") is not None  # 캘린더에서 가져온 블록
+        if cal:  # 캘린더 일정: 캘린더와 같은 분류 색의 점선 칸
+            line = theme.cal_color(blk.get("calcat", -1), t["dark"])
+            fill = QColor(theme.mix(line, t["body"], .62 if t["dark"] else .8))
+        else:
+            fill = QColor(colors.get(blk.get("cat"), t["soft"]))
         p.setBrush(fill)
-        p.setPen(QPen(QColor(t["red"]), px(1.5), Qt.DashLine) if cal else Qt.NoPen)
+        p.setPen(QPen(QColor(line), px(1.5), Qt.DashLine) if cal else Qt.NoPen)
         p.drawRoundedRect(r, px(3), px(3))
         if blk is self.over or (self.over and self.over.get("id") == blk.get("id")):
             p.setBrush(Qt.NoBrush)
@@ -210,13 +214,13 @@ class WeekView(QWidget):
             elif blk["source"] == "once":
                 m.addAction("고치기", lambda: w.edit_block(blk, day))
                 m.addAction("지우기", lambda: self.store.remove(blk["id"]))
-            else:
-                m.addAction("캘린더에서 온 일정이라 여기서는 고칠 수 없습니다").setEnabled(False)
+
         else:
             day, minute = self.spot(QPointF(e.pos()))
             if not day:
                 return
             m.addAction(f"{hm(minute)}에 블록 넣기", lambda: w.new_block(day, minute))
+            m.addAction("캘린더에서 가져오기", w.import_calendar)
             presets = self.store.presets()
             if presets:
                 sub = m.addMenu("자주 쓰는 블록 넣기")

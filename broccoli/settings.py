@@ -1,7 +1,7 @@
 """설정 창: 왼쪽에 탭, 오른쪽은 한 줄씩. 늘 브로콜리 창보다 위에 뜬다."""
 from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QStackedWidget,
                                QVBoxLayout, QWidget)
 
@@ -13,29 +13,35 @@ CAL_CATS = ["마감", "일정", "약속", "취미", "기념일", "기타"]
 
 
 class FontBox(QComboBox):
+    """글꼴 고르기. 이름 일부를 적으면 그 글자가 들어간 글꼴만 추려진다."""
+
     def __init__(self, now, chosen):
         super().__init__()
-        self.filled = False
+        self.chosen = chosen
         self.setMaxVisibleItems(14)
-        self.addItem("SUIT (기본)", "")
-        if now:
-            self.addItem(now, now)
-            self.setCurrentIndex(1)
-        self.activated.connect(lambda i: chosen(self.itemData(i) or ""))
+        self.setEditable(True)
+        self.setInsertPolicy(QComboBox.NoInsert)
+        self.lineEdit().setPlaceholderText("글꼴 이름으로 찾기")
+        korean, rest = fontlist.get()
+        names = ["SUIT (기본)"] + [n for n in list(korean) + list(rest) if n not in SUIT.values()]
+        seen = set()
+        names = [n for n in names if not (n in seen or seen.add(n))]
+        self.addItems(names)
+        self.setCurrentText(now or "SUIT (기본)")
+        finder = QCompleter(names, self)
+        finder.setCaseSensitivity(Qt.CaseInsensitive)
+        finder.setFilterMode(Qt.MatchContains)
+        finder.setMaxVisibleItems(14)
+        self.setCompleter(finder)
+        finder.activated.connect(self.pick)
+        self.activated.connect(lambda i: self.pick(self.itemText(i)))
+        self.lineEdit().editingFinished.connect(lambda: self.pick(self.currentText()))
+        self.names, self.last = set(names), now or "SUIT (기본)"
 
-    def showPopup(self):
-        if not self.filled:
-            self.filled = True
-            now, (korean, rest) = self.currentData(), fontlist.get()
-            self.clear()
-            self.addItem("SUIT (기본)", "")
-            for group in (korean, rest):
-                for name in group:
-                    if name not in SUIT.values():
-                        self.addItem(name, name)
-                self.insertSeparator(self.count())
-            self.setCurrentIndex(max(0, self.findData(now)))
-        super().showPopup()
+    def pick(self, name):
+        if name in self.names and name != self.last:
+            self.last = name
+            self.chosen("" if name == "SUIT (기본)" else name)
 
     def wheelEvent(self, e):
         e.ignore()
@@ -230,6 +236,10 @@ class Settings(QDialog):
         self.line(box, "글꼴", FontBox(s.get("font", ""), lambda name: (s.set("font", name), w.apply_look())))
         box.addLayout(self.slider("글자 크기", s.get("text", 100), 80, 150, lambda v: (s.set("text", v), w.apply_look())))
         box.addLayout(self.slider("화면 크기", s.get("scale", 100), 70, 150, w.set_scale))
+        self.head(box, "그림")
+        box.addWidget(Switch(self.c, "왼쪽 그림 자동 넘기기", w.side.picture.slides.auto, w.side.picture.slides.set_auto))
+        box.addWidget(Switch(self.c, "뽀모도로 그림 자동 넘기기", w.side.pomo.slides.auto,
+                             lambda on: (w.side.pomo.slides.set_auto(on), w.mini_view.band.slides.set_auto(on))))
         self.head(box, "앱 아이콘")
         row = [push("내 그림으로", self.pick_icon)]
         if ownicon.path(s.folder).exists():
@@ -459,17 +469,24 @@ class Settings(QDialog):
             self.line(box, "Firebase 키", push("연동 설정", lambda: w.actions_["open_link"](self)),
                       sub="캘린더와 같은 키를 쓰면 돼요")
         self.head(box, "캘린더에서 가져오기")
-        self.switch(box, "cal_on", "토마토 캘린더 일정 가져오기", True, lambda on: (w.reload(), link and link().run()),
-                    "시간이 있는 일정만 · 캘린더에는 쓰지 않아요")
+        box.addWidget(QLabel("자동으로 섞지 않고, 누를 때만 시간이 있는 일정을 골라서 가져와요. 가져온 일정은 브로콜리 블록이 되고, "
+                             "여기서 고치거나 지워도 다시 가져오지 않아요. 캘린더 쪽은 바뀌지 않아요.", objectName="sub", wordWrap=True))
+        self.line(box, "토마토 캘린더 일정", push("지금 가져오기", lambda: w.import_calendar()))
         box.addWidget(QLabel("가져올 분류", objectName="sub"))
-        names, chosen = s.get("cal_names", CAL_CATS), set(s.get("cal_cats", [1, 2, 3]))
-        row = QHBoxLayout()
-        for i, name in enumerate(names):
-            b = QPushButton(("✓ " if i in chosen else "") + name, objectName="main" if i in chosen else "")
-            b.clicked.connect(lambda _=False, i=i: self.toggle_cal(i))
-            row.addWidget(b)
-        row.addStretch(1)
-        box.addLayout(row)
+        if s.get("cal_cursor") is None:
+            box.addWidget(QLabel("한 번 가져오면 캘린더에서 쓰는 분류가 여기 나와요. 그 전엔 전부 보여요.", objectName="sub", wordWrap=True))
+        else:
+            names = list(s.get("cal_names", CAL_CATS)) + ["미분류"]
+            chosen = s.get("cal_cats")
+            chosen = set(range(-1, len(names) - 1)) if chosen is None else set(chosen)
+            row = QHBoxLayout()
+            for i, name in zip(list(range(len(names) - 1)) + [-1], names):
+                on = i in chosen
+                b = QPushButton(("✓ " if on else "") + name, objectName="main" if on else "")
+                b.clicked.connect(lambda _=False, i=i: self.toggle_cal(i))
+                row.addWidget(b)
+            row.addStretch(1)
+            box.addLayout(row)
         pick = QComboBox()
         for m in (30, 60, 90, 120, 180):
             pick.addItem(f"{m // 60}시간 {m % 60}분".replace(" 0분", "").replace("0시간 ", ""), m)
@@ -478,7 +495,9 @@ class Settings(QDialog):
         self.line(box, "길이를 모를 때", pick, sub="같은 이름의 자주 쓰는 블록이 있으면 그 길이")
 
     def toggle_cal(self, i):
-        chosen = set(self.store.get("cal_cats", [1, 2, 3]))
+        chosen = self.store.get("cal_cats")
+        names = self.store.get("cal_names", CAL_CATS)
+        chosen = set(range(-1, len(names))) if chosen is None else set(chosen)
         chosen ^= {i}
         self.store.set("cal_cats", sorted(chosen))
         self.win.reload()

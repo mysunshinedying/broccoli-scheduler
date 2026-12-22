@@ -1,7 +1,8 @@
 """뽀모도로 타이머: 집중 → 휴식을 되풀이하고, 정한 횟수마다 긴 휴식."""
+import math
 import time
 
-from PySide6.QtCore import QObject, QTimer, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
 NAMES = {"focus": "집중", "short": "휴식", "long": "긴 휴식"}
 
@@ -14,7 +15,9 @@ class Pomodoro(QObject):
         super().__init__()
         self.store = store
         self.phase, self.done, self.until, self.left_paused = "idle", 0, 0.0, None
-        self.timer = QTimer(self, interval=500, timeout=self.step)
+        self.timer = QTimer(self, interval=100, timeout=self.step)  # 자주 보고, 초가 바뀔 때만 알린다
+        self.timer.setTimerType(Qt.PreciseTimer)
+        self.shown = None
 
     def minutes(self, phase):
         base = {"focus": 25, "short": 5, "long": 15}[phase]
@@ -38,7 +41,7 @@ class Pomodoro(QObject):
             return self.minutes("focus") * 60
         if self.paused:
             return self.left_paused
-        return max(0, round(self.until - time.monotonic()))
+        return max(0, math.ceil(self.until - time.monotonic() - 0.001))  # 25:00 → 24:59 가 정확히 1초 뒤에
 
     def text(self):
         s = self.left()
@@ -80,7 +83,11 @@ class Pomodoro(QObject):
     def step(self):
         if self.running and self.left() <= 0:
             self.advance()
-        self.changed.emit()
+            return
+        now = (self.phase, self.left(), self.paused)
+        if now != self.shown:  # 같은 초에는 다시 그리지 않는다
+            self.shown = now
+            self.changed.emit()
 
     def advance(self, quiet=False):
         ended = self.phase
