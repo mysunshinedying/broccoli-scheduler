@@ -27,6 +27,7 @@ if WINDOWS:
     FindWindow = _api("FindWindowW", HWND, LPCWSTR, LPCWSTR)
     FindWindowEx = _api("FindWindowExW", HWND, HWND, HWND, LPCWSTR, LPCWSTR)
     GetWindow = _api("GetWindow", HWND, HWND, UINT)
+    GetWindowText = _api("GetWindowTextW", c_int, HWND, wintypes.LPWSTR, c_int)
     IsWindow = _api("IsWindow", wintypes.BOOL, HWND)
     IsWindowVisible = _api("IsWindowVisible", wintypes.BOOL, HWND)
     IsIconic = _api("IsIconic", wintypes.BOOL, HWND)
@@ -48,6 +49,14 @@ if WINDOWS:
     EX_TOPMOST, EX_TOOL = 0x8, 0x80
     WM_WINDOWPOSCHANGING = 0x0046
     MARK = "BroccoliDesktopMark"
+    # 바탕화면에 붙는 다른 앱(토마토 캘린더)의 창. 서로 "바탕화면 바로 위"를 두고 다투지 않게,
+    # 브로콜리는 그 창들 바로 위에 선다.
+    FAMILY = {"MyDesktopCalendarWindow", "MyCalendarDesktopMark"}
+
+    def title_of(hwnd):
+        b = ctypes.create_unicode_buffer(64)
+        GetWindowText(hwnd, b, 64)
+        return b.value
 
     class WINDOWPOS(ctypes.Structure):
         _fields_ = [("hwnd", HWND), ("after", ctypes.c_void_p), ("x", c_int), ("y", c_int),
@@ -82,6 +91,16 @@ class DesktopPin:
             return TOP
         return NOTOPMOST if GetWindowLong(above, GWL_EXSTYLE) & EX_TOPMOST else above
 
+    def base(self, desktop):
+        """이 창이 바로 위에 설 창: 바탕화면(또는 표시), 그 위에 토마토 캘린더가 붙어 있으면 그 창."""
+        b = self.mark if GetWindow(desktop, GW_PREV) == self.mark else desktop
+        for _ in range(8):
+            above = GetWindow(b, GW_PREV)
+            if not above or above == self.hwnd or title_of(above) not in FAMILY:
+                break
+            b = above
+        return b
+
     def lift_mark(self, desktop):
         if desktop and GetWindow(desktop, GW_PREV) != self.mark:
             above = GetWindow(desktop, GW_PREV)
@@ -108,7 +127,7 @@ class DesktopPin:
         """달력 바로 아래가 바탕화면인지. 사이에 다른 창이 끼어 있으면 아직 제자리가 아니다."""
         w, n = GetWindow(self.hwnd, GW_NEXT), 0
         while w and w != desktop and n < 200:
-            if w != self.mark and IsWindowVisible(w) and not IsIconic(w):
+            if w != self.mark and IsWindowVisible(w) and not IsIconic(w) and title_of(w) not in FAMILY:
                 return False
             w, n = GetWindow(w, GW_NEXT), n + 1
         return w == desktop
@@ -129,7 +148,7 @@ class DesktopPin:
                 SetWindowPos(self.hwnd, BOTTOM, 0, 0, 0, 0, KEEP)
                 return
             self.lift_mark(desktop)
-            after = self.slot(self.mark if GetWindow(desktop, GW_PREV) == self.mark else desktop)
+            after = self.slot(self.base(desktop))
             if after is not None:
                 SetWindowPos(self.hwnd, after, 0, 0, 0, 0, KEEP)
         finally:
@@ -160,7 +179,7 @@ class DesktopPin:
         if not desktop:
             pos.after = BOTTOM
             return
-        after = self.slot(self.mark if GetWindow(desktop, GW_PREV) == self.mark else desktop)
+        after = self.slot(self.base(desktop))
         if after is None:
             pos.flags |= NOZORDER
         else:

@@ -176,8 +176,23 @@ class Settings(QDialog):
     # ── 꾸미기 ──
     def page_look(self, box):
         s, w = self.store, self.win
-        self.head(box, "색", True)
-        box.addWidget(QLabel("테마는 V에서 고르고, 여기서는 색을 직접 바꿉니다.", objectName="sub"))
+        self.head(box, "테마", True)
+        from .menu import Swatch
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        now = s.get("theme", "broccoli")
+        for key in theme.KEYS:
+            name, accent, soft = theme.PRESETS[key][:3]
+            cell = QVBoxLayout()
+            cell.setSpacing(2)
+            cell.addWidget(Swatch([accent, soft], key == now and not s.get("own"), lambda _=False, k=key: self.pick_theme(k)), 0, Qt.AlignCenter)
+            cell.addWidget(QLabel(name, alignment=Qt.AlignCenter, objectName="sub"))
+            row.addLayout(cell)
+        row.addStretch(1)
+        box.addLayout(row)
+        self.switch(box, "dark", "어둡게", False, lambda on: (w.apply_look(), self.later()))
+        self.head(box, "색 직접 고르기")
+        box.addWidget(QLabel("고른 테마에서 바탕·글자 같은 색을 하나씩 바꿀 수 있어요.", objectName="sub"))
         own = dict(s.get("own") or {})
         for key, name in theme.CUSTOM:
             now = own.get(key) or w.t[key]
@@ -197,6 +212,12 @@ class Settings(QDialog):
         if ownicon.path(s.folder).exists():
             row.append(push("기본", lambda: self.change_icon(None)))
         self.line(box, "작업 표시줄·바로가기 아이콘", *row)
+
+    def pick_theme(self, key):
+        self.store.set("theme", key)
+        self.store.set("own", None)
+        self.win.apply_look()
+        self.later()
 
     def pick_color(self, key, now, name):
         color = QColorDialog.getColor(QColor(now), self, name)
@@ -241,7 +262,7 @@ class Settings(QDialog):
     def page_blocks(self, box):
         s, w = self.store, self.win
         self.head(box, "분류", True)
-        box.addWidget(QLabel("블록 색은 분류를 따라갑니다. 더블클릭하면 이름을 바꿉니다.", objectName="sub"))
+        box.addWidget(QLabel("블록 색은 분류를 따라갑니다. 처음엔 비어 있어요. 더블클릭하면 이름을 바꿉니다.", objectName="sub"))
         self.cats = QListWidget()
         self.cats.setFixedHeight(170)
         self.cats.itemDoubleClicked.connect(lambda i: self.rename_cat(i.data(Qt.UserRole)))

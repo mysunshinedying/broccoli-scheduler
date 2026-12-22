@@ -87,7 +87,7 @@ class VMenu(QFrame):
         line.setFixedHeight(1)
         line.setStyleSheet(f"background: {c['line']};")
         box.addWidget(line)
-        more = QPushButton("설정…", objectName="row")
+        more = QPushButton("설정", objectName="row")
         more.clicked.connect(lambda: (self.close(), win.open_settings()))
         box.addWidget(more)
         self.setFixedWidth(330)
