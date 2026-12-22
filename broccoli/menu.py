@@ -1,7 +1,7 @@
 """V 메뉴: 자주 쓰는 것만. 나머지는 '설정…' 창에서."""
 from PySide6.QtCore import QPoint, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
-from PySide6.QtWidgets import (QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout,
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout,
                                QWidget)
 
 from . import theme
@@ -35,6 +35,9 @@ class VMenu(QFrame):
         c = dict(plain(win.t["dark"]), main=win.t["strong"], on_main=win.t["on_strong"])
         self.setStyleSheet(style(c) + f"VMenu {{ background: {c['paper']}; border: 1px solid {c['edge']}; }}"
                            f"QPushButton#row {{ border: 0; text-align: left; padding: 0 2px; }}"
+                           f"QPushButton#sticker {{ background: {win.t['soft']}; border: 2px solid transparent; padding: 0; }}"
+                           f"QPushButton#sticker:checked {{ border: 2px solid {win.t['strong']}; }}"
+                           f"QPushButton#plus {{ background: transparent; border: 2px dashed {win.t['strong']}; font-size: 18px; padding: 0; color: {c['ink']}; }}"
                            f"QPushButton#seg {{ min-height: 28px; }} QPushButton#seg:checked {{ background: {win.t['soft']}; border: 2px solid {c['ink']}; }}")
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 10, 16, 12)
@@ -47,7 +50,7 @@ class VMenu(QFrame):
             b.clicked.connect(lambda _=False, v=view: (win.set_view(v), self.close()))
             row.addWidget(b)
         box.addLayout(row)
-        for text, act in (("주간 루틴 고치기  ›", win.edit_routines), ("작은 루틴 고치기  ›", win.edit_habits)):
+        for text, act in (("주간 루틴 고치기  ›", win.edit_routines), ("루틴 고치기  ›", win.edit_habits)):
             b = QPushButton(text, objectName="row")
             b.clicked.connect(lambda _=False, act=act: (self.close(), act()))
             box.addWidget(b)
@@ -67,20 +70,26 @@ class VMenu(QFrame):
         box.addWidget(Switch(c, "어둡게", self.store.get("dark", False), self.set_dark))
 
         box.addSpacing(4)
-        box.addWidget(QLabel("스티커  (그림 파일을 창에 끌어다 놓아도 돼요)", objectName="sub"))
+        head = QHBoxLayout()
+        head.addWidget(QLabel("스티커", objectName="sub"), 1)
+        lock = Switch(c, "스티커 고정", win.stickers.locked, lambda on: win.stickers.set_locked(on))
+        lock.setToolTip("실수로 끌리지 않고, 클릭이 아래로 통과합니다")
+        head.addWidget(lock)
+        box.addLayout(head)
         self.stickers = QGridLayout()
-        self.stickers.setSpacing(4)
+        self.stickers.setSpacing(5)
         box.addLayout(self.stickers)
         self.fill_stickers()
-        box.addWidget(Switch(c, "스티커 고정", win.stickers.locked, lambda on: win.stickers.set_locked(on)))
         row = QHBoxLayout()
         row.addWidget(QLabel("그림 넘기는 간격"))
-        self.seconds = QSlider(Qt.Horizontal, minimum=1, maximum=24, value=max(1, self.store.get("slide_seconds", 30) // 5))
-        self.gap = QLabel(f"{self.seconds.value() * 5}초")
-        self.gap.setMinimumWidth(40)
-        self.seconds.valueChanged.connect(self.set_seconds)
-        row.addWidget(self.seconds, 1)
-        row.addWidget(self.gap)
+        self.choices = [(5, "5초"), (10, "10초"), (30, "30초"), (60, "1분"), (300, "5분"), (600, "10분"), (3600, "1시간")]
+        every = QComboBox()
+        every.addItems([name for _, name in self.choices])
+        seconds = [n for n, _ in self.choices]
+        now = win.side.picture.slides.seconds
+        every.setCurrentIndex(seconds.index(now) if now in seconds else 2)
+        every.activated.connect(lambda i: self.set_seconds(seconds[i]))
+        row.addWidget(every, 1)
         box.addLayout(row)
 
         line = QFrame()
@@ -114,9 +123,8 @@ class VMenu(QFrame):
         self.win.apply_look()
 
     def set_seconds(self, v):
-        self.gap.setText(f"{v * 5}초")
-        for pic in (self.win.side.picture, self.win.side.pomo.picture):
-            pic.slides.set_seconds(v * 5)
+        for pic in (self.win.side.picture, self.win.side.pomo):
+            pic.slides.set_seconds(v)
 
     def fill_stickers(self):
         while self.stickers.count():
@@ -126,23 +134,24 @@ class VMenu(QFrame):
                 w.deleteLater()
         s = self.win.stickers
         on = {x["src"] for x in s.items}
-        cells = list(s.history[:15]) + [None]
+        cells = list(s.history[:17]) + [None]
         for i, src in enumerate(cells):
-            b = QPushButton(objectName="sticker", checkable=src is not None)
-            b.setFixedSize(QSize(40, 40))
+            b = QPushButton(objectName="sticker" if src else "plus", checkable=src is not None)
+            b.setFixedSize(QSize(43, 43))
             if src is None:
                 b.setText("+")
-                b.setToolTip("그림 파일에서 스티커 붙이기")
+                b.setToolTip("내 그림을 스티커로 붙이기 (그림 파일을 창에 끌어다 놓아도 돼요)")
                 b.clicked.connect(self.add_sticker)
             else:
                 b.setIcon(QIcon(s.thumb(src)))
-                b.setIconSize(QSize(32, 32))
+                b.setIconSize(QSize(35, 35))
                 b.setChecked(src in on)
                 b.setToolTip("누르면 붙이기 / 떼기 · 우클릭하면 목록에서 지우기")
                 b.clicked.connect(lambda _=False, src=src: (s.toggle(src), self.fill_stickers()))
                 b.setContextMenuPolicy(Qt.CustomContextMenu)
                 b.customContextMenuRequested.connect(lambda pos, b=b, src=src: self.sticker_menu(b, pos, src))
-            self.stickers.addWidget(b, i // 7, i % 7)
+            self.stickers.addWidget(b, i // 6, i % 6)
+        self.stickers.setColumnStretch(6, 1)
 
     def sticker_menu(self, b, pos, src):
         m = QMenu(self)

@@ -116,6 +116,7 @@ def main():
     menu = QMenu()
     menu.addAction("열기", win.come)
     menu.addAction("숨기기", win.hide)
+    menu.addAction("미니모드 / 원래 크기", lambda: (win.set_mini(not win.mini), win.come()))
     menu.addSeparator()
     pomo_item = menu.addAction("뽀모도로 시작", win.pomo.toggle)
     menu.addAction("설정", win.open_settings)

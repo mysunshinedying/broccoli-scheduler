@@ -138,7 +138,7 @@ def plain(dark):
 
 
 def style(c):
-    down = (HERE / "data" / "down.png").as_posix()
+    down, check = (HERE / "data" / "down.png").as_posix(), (HERE / "data" / "check.png").as_posix()
     return f"""
         * {{ font-family: '{SUIT.get(500)}'; font-size: 14px; color: {c['ink']}; }}
         QMessageBox QPushButton, QProgressDialog QPushButton {{ min-width: 84px; }}
@@ -160,7 +160,9 @@ def style(c):
         QComboBox::drop-down {{ border: 0; width: 24px; }}
         QComboBox::down-arrow {{ image: url("{down}"); width: 12px; height: 12px; }}
         QComboBox QAbstractItemView {{ background: {c['paper']}; selection-background-color: {c['soft']}; selection-color: {c['ink']}; }}
-        QCheckBox {{ background: transparent; }}
+        QCheckBox {{ background: transparent; spacing: 5px; }}
+        QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {c['edge']}; border-radius: 3px; background: {c['paper']}; }}
+        QCheckBox::indicator:checked {{ background: {c['main']}; border: 1px solid {c['main']}; image: url("{check}"); }}
         QListWidget {{ background: {c['paper']}; border: 1px solid {c['line']}; }}
         QListWidget::item {{ padding: 5px; }}
         QListWidget::item:selected {{ background: {c['soft']}; color: {c['ink']}; }}

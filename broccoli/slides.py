@@ -54,7 +54,7 @@ class Job(QRunnable):
 class Slides:
     def __init__(self, win, store, key="covers"):
         """key: 그림 목록을 저장하는 이름. 왼쪽 그림은 covers, 뽀모도로 그림은 pomo_covers."""
-        self.win, self.store, self.key = win, store, key
+        self.win, self.store, self.setting = win, store, key
         items = store.get(key) or []
         self.items = [i for i in items if not QImage(i["path"]).isNull()] if len(items) < 2 else items
         self.index, self.before, self.way = 0, 0, 1
@@ -77,14 +77,14 @@ class Slides:
 
     @property
     def auto(self):
-        return self.store.get(self.key + "_auto", True)
+        return self.store.get(self.setting + "_auto", True)
 
     @property
     def seconds(self):
         return self.store.get("slide_seconds", 30)
 
     def set_auto(self, on):
-        self.store.set(self.key + "_auto", on)
+        self.store.set(self.setting + "_auto", on)
         self.apply_auto()
 
     def set_seconds(self, n):
@@ -97,7 +97,7 @@ class Slides:
             self.timer.start(self.seconds * 1000)
 
     def save(self):
-        self.store.set(self.key, self.items)
+        self.store.set(self.setting, self.items)
         self.index = min(self.index, max(0, len(self.items) - 1))
         self.apply_auto()
         self.preload()

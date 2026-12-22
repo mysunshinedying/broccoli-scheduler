@@ -183,7 +183,7 @@ class Store:
             if c.get("action") == "skip":
                 continue
             r = dict(id=b["id"], block=b["id"], title=b["title"], cat=b.get("cat"), start=b["start"], end=b["end"], source="routine",
-                     push=b.get("push", False), choice=c.get("action"))
+                     push=b.get("push", False), how=b.get("overlap") or ("push" if b.get("push") else "ask"), choice=c.get("action"))
             if c.get("action") == "move":
                 r.update(start=c["start"], end=c["end"], choice="keep")
             routine.append(r)
@@ -191,12 +191,22 @@ class Store:
         placed, dropped = list(fixed), []
         hits = lambda a, b: a["start"] < b["end"] and b["start"] < a["end"]
         for r in sorted(routine, key=lambda r: (r["start"], r["end"])):
-            want = "keep" if keep else r["choice"] or ("push" if r["push"] else policy)
+            want = "keep" if keep else r["choice"] or (r["how"] if r["how"] != "ask" else policy)
             if want == "keep" or not any(hits(r, f) for f in fixed + [p for p in placed if p.get("was") is not None]):
                 placed.append(r)
                 continue
             if want == "skip":
                 dropped.append(dict(r, dropped=True))
+                continue
+            if want == "cover":  # 덮어쓰기: 겹친 부분만 잘라내고 나머지는 원래 시간 그대로
+                pieces = [(r["start"], r["end"])]
+                for f in fixed + [p for p in placed if p.get("was") is not None]:
+                    pieces = [q for a, b in pieces for q in ((a, min(b, f["start"])), (max(a, f["end"]), b)) if q[0] < q[1]]
+                pieces = [q for q in pieces if q[1] - q[0] >= 5]
+                if not pieces:
+                    dropped.append(dict(r, dropped=True))
+                for n, (a, b) in enumerate(pieces):
+                    placed.append(dict(r, id=r["id"] if n == 0 else f"{r['id']}#{n}", start=a, end=b, cut=True))
                 continue
             length, was = r["end"] - r["start"], r["start"]
             moved = True
@@ -215,10 +225,10 @@ class Store:
     def overlapped(self, day, start, end):
         """그날 이 시간과 겹치는 루틴 블록 (새로 넣을 때 물어보려고)."""
         shown, _ = self.day(day, keep=True)
-        return [r for r in shown if r["source"] == "routine" and r["start"] < end and start < r["end"] and not r.get("push")]
+        return [r for r in shown if r["source"] == "routine" and r["start"] < end and start < r["end"] and r.get("how", "ask") == "ask"]
 
     def choose(self, day, block_ids, action):
-        """겹친 루틴을 그날만 어떻게 할지 정한다: push / skip / keep."""
+        """겹친 루틴을 그날만 어떻게 할지 정한다: push / cover / skip / keep."""
         for b in block_ids:
             self.put("change", {"block": b, "date": day.isoformat(), "action": action}, f"{b}@{day.isoformat()}")
 
