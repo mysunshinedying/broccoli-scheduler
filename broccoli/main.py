@@ -51,7 +51,7 @@ def main():
     winapi.name_app()
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    app.setApplicationName("브로콜리")
+    app.setApplicationName("브로콜리 스케줄러")
     lock = QLockFile(str(folder / "running.lock"))
     lock.setStaleLockTime(0)
     if not lock.tryLock(100):
@@ -126,13 +126,13 @@ def main():
     def pomo_changed():
         p = win.pomo
         pomo_item.setText("뽀모도로 시작" if p.phase == "idle" else f"뽀모도로 {'다시 시작' if p.paused else '일시정지'} ({p.text()})")
-        tray.setToolTip(win.name() if p.phase == "idle" else f"브로콜리 · {p.label()} {p.text()}")
+        tray.setToolTip(win.name() if p.phase == "idle" else f"브로콜리 스케줄러 · {p.label()} {p.text()}")
 
     def pomo_finished(what):
         if store.get("pomo_sound", True):
             beep()
         if store.get("pomo_note", True):
-            tray.showMessage("브로콜리 뽀모도로", what, tray.icon(), 8000)
+            tray.showMessage("브로콜리 스케줄러 뽀모도로", what, tray.icon(), 8000)
 
     win.pomo.changed.connect(pomo_changed)
     win.pomo.finished.connect(pomo_finished)
@@ -148,7 +148,7 @@ def main():
     tray.show()
     win.actions_ = {"link": link, "open_link": open_link, "autostart": autostart, "icon": icon, "quit": leave, "restart": restart}
     from .updater import Updater
-    update = Updater("브로콜리", store, tray, win.plain_css, leave)
+    update = Updater("브로콜리 스케줄러", store, tray, win.plain_css, leave)
     win.actions_["update"] = update
     win.show()
     fontlist.start()

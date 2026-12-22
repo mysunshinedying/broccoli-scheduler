@@ -52,7 +52,7 @@ class Settings(QDialog):
     def __init__(self, win):
         super().__init__(win, Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.WindowCloseButtonHint | Qt.WindowTitleHint)
         self.win, self.store = win, win.store
-        self.setWindowTitle("브로콜리 설정")
+        self.setWindowTitle("브로콜리 스케줄러 설정")
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
@@ -221,7 +221,7 @@ class Settings(QDialog):
         self.win.setWindowIcon(self.win.icon())
         if "icon" in self.win.actions_:
             self.win.actions_["icon"]()
-        ownicon.dress_shortcuts(folder, "브로콜리")
+        ownicon.dress_shortcuts(folder, "브로콜리 스케줄러")
         self.later()
 
     # ── 뽀모도로 ──
@@ -456,7 +456,7 @@ class Settings(QDialog):
                 transfer.export(self.store, path)
             except OSError:
                 return QMessageBox.warning(self, "설정 옮기기", "파일을 저장하지 못했습니다.")
-            QMessageBox.information(self, "설정 옮기기", "저장했습니다. 다른 PC의 브로콜리 설정에서 '불러오기'로 여세요.")
+            QMessageBox.information(self, "설정 옮기기", "저장했습니다. 다른 PC의 브로콜리 스케줄러 설정에서 '불러오기'로 여세요.")
 
     def import_settings(self):
         from . import transfer
@@ -467,5 +467,5 @@ class Settings(QDialog):
             transfer.load(self.store, path)
         except Exception:
             return QMessageBox.warning(self, "설정 옮기기", "브로콜리 설정 파일이 아니거나 읽을 수 없습니다.")
-        QMessageBox.information(self, "설정 옮기기", "불러왔습니다. 브로콜리를 다시 켭니다.")
+        QMessageBox.information(self, "설정 옮기기", "불러왔습니다. 브로콜리 스케줄러를 다시 켭니다.")
         self.win.actions_["restart"]()
