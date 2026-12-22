@@ -736,6 +736,7 @@ fun SettingsScreen(app: AppState, pal: Palette) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 14.dp, 16.dp, 30.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         T("설정", 20, pal.ink, 700)
 
+        @Suppress("UNUSED_VARIABLE") val look = app.lookRev  // 고른 칸이 바로 켜지게 (색이 그대로여도 다시 그린다)
         T("화면 색", 15, pal.ink, 700)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val now = store.getString("theme", "broccoli")
