@@ -1,6 +1,6 @@
 {
-  "name": "브로콜리",
-  "old_name": "Broccoli Scheduler",
+  "name": "브로콜리 스케줄러",
+  "old_name": "브로콜리",
   "id": "Broccoli",
   "exe": "Broccoli",
   "package": "broccoli",

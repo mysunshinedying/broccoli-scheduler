@@ -657,7 +657,7 @@ class Window(QWidget):
 
     # ── 모양 ──
     def name(self):
-        return "브로콜리"
+        return "브로콜리 스케줄러"
 
     def plain_css(self):
         return style(plain(self.t["dark"]))

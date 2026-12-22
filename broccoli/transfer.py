@@ -30,7 +30,7 @@ def load(store, source):
     with zipfile.ZipFile(source) as z:
         head = json.loads(z.read("settings.json"))
         if head.get("kind") != MARK:
-            raise ValueError("브로콜리 설정 파일이 아닙니다.")
+            raise ValueError("브로콜리 스케줄러 설정 파일이 아닙니다.")
         for info in z.infolist():
             parts = Path(info.filename).parts
             ok = (len(parts) == 2 and parts[0] in FOLDERS) or (len(parts) == 1 and parts[0] in FILES)
