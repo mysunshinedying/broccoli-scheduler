@@ -18,7 +18,6 @@ import uuid
 from pathlib import Path
 
 FIELDS = ("id", "kind", "data", "created", "updated", "deleted")
-DEFAULT_CATS = ["공부", "프로젝트", "운동", "블로그", "수업", "약속", "기타"]
 DAY = 24 * 60
 
 
@@ -49,9 +48,6 @@ class Store:
         self.on_change = None
         self.undo_stack = []
         self._cache = {}
-        if not self.all("cat"):
-            for n, name in enumerate(DEFAULT_CATS):
-                self.put("cat", {"name": name, "order": n}, remember=False)
 
     # ── 설정 ──
     def get(self, key, default=None):

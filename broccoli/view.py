@@ -591,6 +591,30 @@ class Main(QWidget):
         p.drawText(QRect(x, 0, self.head.width(), self.head.height()), Qt.AlignLeft | Qt.AlignVCenter, sub)
 
 
+class Grip(QWidget):
+    """오른쪽 아래 모서리. 끌면 창 크기가 바뀐다."""
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self.setCursor(Qt.SizeFDiagCursor)
+        self.setToolTip("끌어서 창 크기 바꾸기")
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(self.win.t["sub"]))
+        n, d = self.width() - px(4), px(4)
+        for a in range(3):
+            for b in range(3 - a):
+                p.drawEllipse(QPointF(n - a * d, n - b * d), px(1.2), px(1.2))
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.win.windowHandle().startSystemResize(Qt.RightEdge | Qt.BottomEdge)
+
+
 class Window(QWidget):
     def __init__(self, store):
         super().__init__(None, Qt.Window | Qt.FramelessWindowHint)
@@ -613,6 +637,7 @@ class Window(QWidget):
         self.box.addWidget(self.handle)
         self.box.addWidget(self.main, 1)
         self.stickers = Stickers(self)
+        self.grip = Grip(self)
         store.on_change = self.changed
         QShortcut(QKeySequence.Undo, self, self.undo)
         self.saver = QTimer(self, singleShot=True, interval=500, timeout=self.save_place)
@@ -711,9 +736,16 @@ class Window(QWidget):
         self.side.fit()
         self.setMinimumSize(px(700) + 2 * self.pad, px(460) + 2 * self.pad)
         self.stickers.arrange()
+        self.place_grip()
         self.update()
 
+    def place_grip(self):
+        n = px(16)
+        self.grip.setGeometry(self.width() - self.pad - n - 1, self.height() - self.pad - n - 1, n, n)
+        self.grip.raise_()
+
     def resizeEvent(self, _):
+        self.place_grip()
         self.stickers.arrange()
         if self.ready:
             self.store.set("size", [self.bw / SCALE[0], self.bh / SCALE[0]])
