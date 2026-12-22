@@ -60,8 +60,8 @@ def make(key, dark=False, own=None):
     t.update(dark=dark, red=red, blue="#9CC8FF" if dark else "#4A6E92", on_accent=ink_on(t["accent"]),
              on_soft=ink_on(t["soft"], t["ink"]), on_hover=ink_on(t["hover"], t["ink"]), sub=mix(t["ink"], t["body"], .42),
              faint=mix(t["ink"], t["body"], .8), grid=mix(t["ink"], t["body"], .9), side_ink=ink_on(t["side"], t["ink"]),
-             box=t["icon"], strong=mix(t["accent"], t["ink"], .35) if not dark else t["accent"])
-    t["on_strong"] = ink_on(t["strong"], "#FFFFFF")
+             box=t["icon"], strong=t["accent"])  # 캘린더처럼: 버튼은 파스텔 채움 + 진한 글자
+    t["on_strong"] = "#2A272E" if light(t["strong"]) > .3 else "#FBF9FD"
     t["hover_red"] = red if contrast(red, t["hover"]) > 3 else t["on_hover"]
     return t
 

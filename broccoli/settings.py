@@ -279,7 +279,29 @@ class Settings(QDialog):
         self.line(box, "긴 휴식까지", self.stepper(p.every, 2, 8, 1, lambda v: s.set("pomo_every", v), "번"))
         self.switch(box, "pomo_sound", "끝나면 소리", True)
         self.switch(box, "pomo_note", "끝나면 알림 띄우기", True)
-        box.addWidget(QLabel("그림은 뽀모도로 칸 왼쪽의 그림 자리에서 우클릭해서 넣습니다.", objectName="sub", wordWrap=True))
+        box.addWidget(QLabel("배경 그림은 뽀모도로 칸에서 우클릭해서 넣습니다.", objectName="sub", wordWrap=True))
+        self.head(box, "뽀모도로 글씨")
+        ink = s.get("pomo_ink") or "#FFFFFF"
+        color = QPushButton()
+        color.setFixedSize(56, 26)
+        color.setStyleSheet(f"background: {ink}; border: 1px solid {self.c['edge']};")
+        color.clicked.connect(self.pick_pomo_ink)
+        row = [color]
+        if s.get("pomo_ink"):
+            row.append(push("흰색으로", lambda: (s.set("pomo_ink", None), self.pomo_changed())))
+        self.line(box, "글씨 색", *row)
+        self.line(box, "글꼴", FontBox(s.get("pomo_font", ""), lambda name: (s.set("pomo_font", name), self.pomo_changed())))
+
+    def pick_pomo_ink(self):
+        color = QColorDialog.getColor(QColor(self.store.get("pomo_ink") or "#FFFFFF"), self, "뽀모도로 글씨 색")
+        if color.isValid():
+            self.store.set("pomo_ink", color.name())
+            self.pomo_changed()
+
+    def pomo_changed(self):
+        self.win.side.pomo.update()
+        self.win.mini_view.band.update()
+        self.later()
 
     # ── 블록 ──
     def page_blocks(self, box):
