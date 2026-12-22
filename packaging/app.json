@@ -1,0 +1,11 @@
+{
+  "name": "브로콜리",
+  "old_name": "브로콜리",
+  "id": "Broccoli",
+  "exe": "Broccoli",
+  "package": "broccoli",
+  "run": "Broccoli",
+  "what": "루틴과 일정",
+  "maker": "@mysunshinedying",
+  "version": "1.0.0"
+}

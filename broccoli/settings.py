@@ -1,0 +1,471 @@
+"""설정 창: 왼쪽에 탭, 오른쪽은 한 줄씩. 늘 브로콜리 창보다 위에 뜬다."""
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
+                               QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QStackedWidget,
+                               QVBoxLayout, QWidget)
+
+from . import about, fontlist, ownicon, theme
+from .common import SUIT, Switch, hand, plain, style
+
+TABS = ["꾸미기", "뽀모도로", "블록", "창", "연동", "백업·정보"]
+CAL_CATS = ["마감", "일정", "약속", "취미", "기념일", "기타"]
+
+
+class FontBox(QComboBox):
+    def __init__(self, now, chosen):
+        super().__init__()
+        self.filled = False
+        self.setMaxVisibleItems(14)
+        self.addItem("SUIT (기본)", "")
+        if now:
+            self.addItem(now, now)
+            self.setCurrentIndex(1)
+        self.activated.connect(lambda i: chosen(self.itemData(i) or ""))
+
+    def showPopup(self):
+        if not self.filled:
+            self.filled = True
+            now, (korean, rest) = self.currentData(), fontlist.get()
+            self.clear()
+            self.addItem("SUIT (기본)", "")
+            for group in (korean, rest):
+                for name in group:
+                    if name not in SUIT.values():
+                        self.addItem(name, name)
+                self.insertSeparator(self.count())
+            self.setCurrentIndex(max(0, self.findData(now)))
+        super().showPopup()
+
+    def wheelEvent(self, e):
+        e.ignore()
+
+
+def push(text, act, kind=""):
+    b = QPushButton(text, objectName=kind)
+    b.setAutoDefault(False)
+    b.clicked.connect(lambda: act())
+    return b
+
+
+class Settings(QDialog):
+    def __init__(self, win):
+        super().__init__(win, Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.WindowCloseButtonHint | Qt.WindowTitleHint)
+        self.win, self.store = win, win.store
+        self.setWindowTitle("브로콜리 설정")
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.tabs = QWidget(objectName="tabs")
+        self.tabs.setFixedWidth(130)
+        side = QVBoxLayout(self.tabs)
+        side.setContentsMargins(0, 10, 0, 10)
+        side.setSpacing(0)
+        self.tab_buttons = []
+        for i, name in enumerate(TABS):
+            b = QPushButton(name, objectName="tab", checkable=True, autoExclusive=True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, i=i: self.stack.setCurrentIndex(i))
+            side.addWidget(b)
+            self.tab_buttons.append(b)
+        side.addStretch(1)
+        self.stack = QStackedWidget()
+        self.stack.currentChanged.connect(lambda i: 0 <= i < len(TABS) and self.tab_buttons[i].setChecked(True))
+        row.addWidget(self.tabs)
+        row.addWidget(self.stack, 1)
+        self.resize(720, 520)
+
+    # ── 열기 ──
+    def open_at(self, tab=0):
+        self.build()
+        self.stack.setCurrentIndex(tab)
+        self.tab_buttons[tab].setChecked(True)
+        if not self.isVisible():
+            g, screen = self.win.body(), self.win.screen().availableGeometry()
+            self.move(max(screen.left(), min(g.center().x() - self.width() // 2, screen.right() - self.width())),
+                      max(screen.top() + 30, min(g.top() + 60, screen.bottom() - self.height())))
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def later(self):
+        at = self.stack.currentIndex()
+        QTimer.singleShot(0, lambda: (self.build(), self.stack.setCurrentIndex(at)))
+
+    def build(self):
+        t = self.win.t
+        self.c = c = dict(plain(t["dark"]), main=t["strong"], on_main=t["on_strong"])
+        self.setStyleSheet(style(c) + f"QWidget#tabs {{ background: {theme.mix(c['paper'], t['accent'], .12)}; border-right: 1px solid {c['line']}; }}"
+                           f"QPushButton#tab {{ background: transparent; border: 0; border-left: 3px solid transparent; text-align: left; "
+                           f"padding: 10px 16px; min-height: 18px; }} QPushButton#tab:hover {{ background: {c['paper']}; }}"
+                           f"QPushButton#tab:checked {{ background: {c['paper']}; font-weight: 700; border-left: 3px solid {c['ink']}; }}")
+        self.tabs.setAttribute(Qt.WA_StyledBackground, True)
+        while self.stack.count():
+            w = self.stack.widget(0)
+            self.stack.removeWidget(w)
+            w.deleteLater()
+        for maker in (self.page_look, self.page_pomo, self.page_blocks, self.page_window, self.page_link, self.page_backup):
+            page, box = self.page()
+            maker(box)
+            box.addStretch(1)
+            hand(page)
+            self.stack.addWidget(self.scroll(page))
+
+    def page(self):
+        page = QWidget(objectName="page")
+        box = QVBoxLayout(page)
+        box.setContentsMargins(26, 18, 26, 18)
+        box.setSpacing(8)
+        return page, box
+
+    @staticmethod
+    def scroll(page):
+        s = QScrollArea()
+        s.setWidgetResizable(True)
+        s.setFrameShape(QFrame.NoFrame)
+        s.setWidget(page)
+        return s
+
+    def head(self, box, text, first=False):
+        if not first:
+            box.addSpacing(8)
+        box.addWidget(QLabel(text, objectName="head"))
+
+    def line(self, box, text, *widgets, sub=""):
+        row = QHBoxLayout()
+        label = QLabel(text)
+        row.addWidget(label)
+        if sub:
+            row.addWidget(QLabel(sub, objectName="sub"))
+        row.addStretch(1)
+        for w in widgets:
+            row.addWidget(w)
+        box.addLayout(row)
+        return row
+
+    def switch(self, box, key, text, base, after=None, sub=""):
+        def act(on):
+            self.store.set(key, on)
+            if after:
+                after(on)
+        box.addWidget(Switch(self.c, text, self.store.get(key, base), act, sub))
+
+    def stepper(self, value, low, high, step, changed, unit=""):
+        """− 값 + 칸."""
+        w = QWidget()
+        row = QHBoxLayout(w)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(4)
+        label = QLabel(f"{value}{unit}", alignment=Qt.AlignCenter)
+        label.setMinimumWidth(56)
+        now = [value]
+
+        def go(d):
+            now[0] = max(low, min(high, now[0] + d))
+            label.setText(f"{now[0]}{unit}")
+            changed(now[0])
+        minus = push(f"−{step}" if step > 1 else "−", lambda: go(-step))
+        plus = push(f"+{step}" if step > 1 else "+", lambda: go(step))
+        for b in (minus, plus):
+            b.setFixedWidth(52)
+        row.addWidget(minus)
+        row.addWidget(label)
+        row.addWidget(plus)
+        return w
+
+    # ── 꾸미기 ──
+    def page_look(self, box):
+        s, w = self.store, self.win
+        self.head(box, "색", True)
+        box.addWidget(QLabel("테마는 V에서 고르고, 여기서는 색을 직접 바꿉니다.", objectName="sub"))
+        own = dict(s.get("own") or {})
+        for key, name in theme.CUSTOM:
+            now = own.get(key) or w.t[key]
+            b = QPushButton()
+            b.setFixedSize(56, 26)
+            b.setStyleSheet(f"background: {now}; border: 1px solid {self.c['edge']};")
+            b.clicked.connect(lambda _=False, k=key, n=now, name=name: self.pick_color(k, n, name))
+            self.line(box, name, b)
+        if own:
+            self.line(box, "직접 고른 색", push("테마 색으로 되돌리기", lambda: (s.set("own", None), w.apply_look(), self.later())))
+        self.head(box, "글자")
+        self.line(box, "글꼴", FontBox(s.get("font", ""), lambda name: (s.set("font", name), w.apply_look())))
+        self.line(box, "글자 크기", self.stepper(s.get("text", 100), 80, 150, 10, lambda v: (s.set("text", v), w.apply_look()), "%"))
+        self.line(box, "화면 크기", self.stepper(s.get("scale", 100), 70, 150, 10, lambda v: w.set_scale(v), "%"))
+        self.head(box, "앱 아이콘")
+        row = [push("내 그림으로", self.pick_icon)]
+        if ownicon.path(s.folder).exists():
+            row.append(push("기본", lambda: self.change_icon(None)))
+        self.line(box, "작업 표시줄·바로가기 아이콘", *row)
+
+    def pick_color(self, key, now, name):
+        color = QColorDialog.getColor(QColor(now), self, name)
+        if color.isValid():
+            own = dict(self.store.get("own") or {})
+            own[key] = color.name()
+            self.store.set("own", own)
+            self.win.apply_look()
+            self.later()
+
+    def pick_icon(self):
+        path, _ = QFileDialog.getOpenFileName(self, "앱 아이콘으로 쓸 그림", "", ownicon.FILES)
+        if path:
+            self.change_icon(path)
+
+    def change_icon(self, source):
+        folder = self.store.folder
+        if source is None:
+            ownicon.reset(folder)
+        elif not ownicon.choose(folder, source):
+            return QMessageBox.information(self, "아이콘", "읽을 수 없는 그림입니다.")
+        self.win.setWindowIcon(self.win.icon())
+        if "icon" in self.win.actions_:
+            self.win.actions_["icon"]()
+        ownicon.dress_shortcuts(folder, "브로콜리")
+        self.later()
+
+    # ── 뽀모도로 ──
+    def page_pomo(self, box):
+        s, w = self.store, self.win
+        self.head(box, "뽀모도로", True)
+        self.switch(box, "pomo_on", "왼쪽 판에 보이기", True, lambda on: w.side.fit())
+        p = w.pomo
+        for phase, name in (("focus", "집중"), ("short", "휴식"), ("long", "긴 휴식")):
+            self.line(box, name, self.stepper(p.minutes(phase), 5, 120, 5, lambda v, ph=phase: s.set(f"pomo_{ph}", v), "분"))
+        self.line(box, "긴 휴식까지", self.stepper(p.every, 2, 8, 1, lambda v: s.set("pomo_every", v), "번"))
+        self.switch(box, "pomo_sound", "끝나면 소리", True)
+        self.switch(box, "pomo_note", "끝나면 알림 띄우기", True)
+        box.addWidget(QLabel("그림은 뽀모도로 칸 왼쪽의 그림 자리에서 우클릭해서 넣습니다.", objectName="sub", wordWrap=True))
+
+    # ── 블록 ──
+    def page_blocks(self, box):
+        s, w = self.store, self.win
+        self.head(box, "분류", True)
+        box.addWidget(QLabel("블록 색은 분류를 따라갑니다. 더블클릭하면 이름을 바꿉니다.", objectName="sub"))
+        self.cats = QListWidget()
+        self.cats.setFixedHeight(170)
+        self.cats.itemDoubleClicked.connect(lambda i: self.rename_cat(i.data(Qt.UserRole)))
+        self.fill_cats()
+        box.addWidget(self.cats)
+        row = QHBoxLayout()
+        row.addWidget(push("새 분류", self.add_cat))
+        row.addWidget(push("색 바꾸기", self.color_cat))
+        row.addWidget(push("지우기", self.delete_cat))
+        row.addStretch(1)
+        box.addLayout(row)
+
+        self.head(box, "자주 쓰는 블록")
+        box.addWidget(QLabel("시간표 아래 칩으로 나옵니다. 누르면 다음 빈 시간에, 끌면 원하는 시간에 들어가요.", objectName="sub", wordWrap=True))
+        self.presets = QListWidget()
+        self.presets.setFixedHeight(140)
+        self.presets.itemDoubleClicked.connect(lambda i: self.edit_preset(s.one(i.data(Qt.UserRole))))
+        self.fill_presets()
+        box.addWidget(self.presets)
+        row = QHBoxLayout()
+        row.addWidget(push("새로", lambda: self.edit_preset(None)))
+        row.addWidget(push("고치기", lambda: self.presets.currentItem() and self.edit_preset(s.one(self.presets.currentItem().data(Qt.UserRole)))))
+        row.addWidget(push("지우기", lambda: self.presets.currentItem() and (s.remove(self.presets.currentItem().data(Qt.UserRole)), self.fill_presets())))
+        row.addStretch(1)
+        box.addLayout(row)
+
+        self.head(box, "겹칠 때")
+        pick = QComboBox()
+        for key, text in (("push", "뒤로 밀기"), ("skip", "그날은 빼기"), ("keep", "겹쳐 두기")):
+            pick.addItem(text, key)
+        pick.setCurrentIndex(max(0, pick.findData(s.get("overlap", "push"))))
+        pick.activated.connect(lambda i: (s.set("overlap", pick.itemData(i)), w.reload()))
+        self.line(box, "루틴과 겹치면 기본으로", pick, sub="새로 넣을 때는 한 번 물어봐요")
+        self.head(box, "시간표")
+        a, b = s.get("hours", [7, 24])
+        first, last = QSpinBox(minimum=0, maximum=22, value=a, suffix="시"), QSpinBox(minimum=2, maximum=24, value=b, suffix="시")
+        for spin in (first, last):
+            spin.valueChanged.connect(lambda _: (s.set("hours", [first.value(), max(first.value() + 1, last.value())]), w.reload()))
+        self.line(box, "보이는 시간", first, QLabel("~"), last)
+
+    def fill_cats(self):
+        self.cats.clear()
+        dark = self.win.t["dark"]
+        for n, c in enumerate(self.store.cats()):
+            item = QListWidgetItem(c["name"])
+            item.setData(Qt.UserRole, c["id"])
+            item.setBackground(QColor(c.get("color") or theme.cat_color(n, dark)))
+            item.setForeground(QColor(theme.ink_on(c.get("color") or theme.cat_color(n, dark))))
+            self.cats.addItem(item)
+
+    def add_cat(self):
+        name, ok = QInputDialog.getText(self, "새 분류", "이름")
+        if ok and name.strip():
+            self.store.put("cat", {"name": name.strip(), "order": len(self.store.cats())})
+            self.fill_cats()
+
+    def rename_cat(self, cid):
+        c = self.store.one(cid)
+        name, ok = QInputDialog.getText(self, "분류 이름", "이름", text=c["name"])
+        if ok and name.strip():
+            self.store.put("cat", dict(c, name=name.strip()), cid)
+            self.fill_cats()
+
+    def color_cat(self):
+        item = self.cats.currentItem()
+        if not item:
+            return
+        c = self.store.one(item.data(Qt.UserRole))
+        color = QColorDialog.getColor(item.background().color(), self, c["name"])
+        if color.isValid():
+            self.store.put("cat", dict(c, color=color.name()), c["id"])
+            self.fill_cats()
+
+    def delete_cat(self):
+        item = self.cats.currentItem()
+        if item:
+            self.store.remove(item.data(Qt.UserRole))
+            self.fill_cats()
+
+    def fill_presets(self):
+        self.presets.clear()
+        cats = {c["id"]: c["name"] for c in self.store.cats()}
+        for p in self.store.presets():
+            m = p["minutes"]
+            item = QListWidgetItem(f"{p['title']}   {m // 60}시간 {m % 60}분".replace(" 0분", "").replace("0시간 ", "") +
+                                   (f"   · {cats[p['cat']]}" if p.get("cat") in cats else ""))
+            item.setData(Qt.UserRole, p["id"])
+            self.presets.addItem(item)
+
+    def edit_preset(self, p):
+        d = QDialog(self, Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.WindowCloseButtonHint)
+        d.setWindowTitle("자주 쓰는 블록")
+        d.setStyleSheet(self.styleSheet())
+        box = QVBoxLayout(d)
+        box.setContentsMargins(20, 16, 20, 16)
+        from PySide6.QtWidgets import QLineEdit
+        name = QLineEdit(p["title"] if p else "")
+        name.setPlaceholderText("예: 세션")
+        cat = QComboBox()
+        cat.addItem("분류 없음", None)
+        for c in self.store.cats():
+            cat.addItem(c["name"], c["id"])
+        cat.setCurrentIndex(max(0, cat.findData(p.get("cat") if p else None)))
+        length = QSpinBox(minimum=5, maximum=600, singleStep=5, value=p["minutes"] if p else 60, suffix="분")
+        for label, w in (("이름", name), ("분류", cat), ("길이", length)):
+            row = QHBoxLayout()
+            row.addWidget(QLabel(label))
+            row.addWidget(w, 1)
+            box.addLayout(row)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(push("취소", d.reject))
+        row.addWidget(push("저장", d.accept, "main"))
+        box.addLayout(row)
+        d.setMinimumWidth(340)
+        if d.exec() and name.text().strip():
+            self.store.put("preset", {"title": name.text().strip(), "cat": cat.currentData(), "minutes": length.value(),
+                                      "order": p.get("order", 0) if p else len(self.store.presets())}, p["id"] if p else None)
+            self.fill_presets()
+
+    # ── 창 ──
+    def page_window(self, box):
+        s, w = self.store, self.win
+        self.head(box, "창", True)
+        row = QHBoxLayout()
+        for mode, text in (("desk", "바탕화면에 붙이기"), ("float", "띄워 두기")):
+            b = QPushButton(text, objectName="main" if s.get("mode", "desk") == mode else "")
+            b.clicked.connect(lambda _=False, m=mode: (w.set_mode(m), self.later()))
+            row.addWidget(b)
+        box.addLayout(row)
+        box.addWidget(QLabel("붙이면 다른 창 아래, 바탕화면 바로 위에 있어요. 트레이 아이콘을 누르면 잠깐 앞으로 꺼냅니다.", objectName="sub", wordWrap=True))
+        if s.get("mode", "desk") == "float":
+            self.switch(box, "on_top", "항상 위에", False, lambda on: w.set_top(on))
+        if "autostart" in w.actions_:
+            box.addWidget(Switch(self.c, "켤 때 같이 시작", s.get("autostart", False), w.actions_["autostart"]))
+        self.switch(box, "hide_taskbar", "작업 표시줄에 안 보이기", False, lambda on: w.update_taskbar(), "트레이 아이콘으로 엽니다")
+
+    # ── 연동 ──
+    def page_link(self, box):
+        s, w = self.store, self.win
+        self.head(box, "연동", True)
+        link = w.actions_.get("link")
+        self.link_text = QLabel(link().status() if link else "", wordWrap=True)
+        box.addWidget(self.link_text)
+        if "open_link" in w.actions_:
+            self.line(box, "Firebase 키", push("연동 설정…", lambda: w.actions_["open_link"](self)), sub="캘린더와 같은 키를 쓰면 돼요")
+        self.head(box, "캘린더에서 가져오기")
+        self.switch(box, "cal_on", "토마토 캘린더 일정 가져오기", True, lambda on: (w.reload(), link and link().run()),
+                    "시간이 있는 일정만 · 캘린더에는 쓰지 않아요")
+        box.addWidget(QLabel("가져올 분류", objectName="sub"))
+        names, chosen = s.get("cal_names", CAL_CATS), set(s.get("cal_cats", [1, 2, 3]))
+        row = QHBoxLayout()
+        for i, name in enumerate(names):
+            b = QPushButton(("✓ " if i in chosen else "") + name, objectName="main" if i in chosen else "")
+            b.clicked.connect(lambda _=False, i=i: self.toggle_cal(i))
+            row.addWidget(b)
+        row.addStretch(1)
+        box.addLayout(row)
+        pick = QComboBox()
+        for m in (30, 60, 90, 120, 180):
+            pick.addItem(f"{m // 60}시간 {m % 60}분".replace(" 0분", "").replace("0시간 ", ""), m)
+        pick.setCurrentIndex(max(0, pick.findData(s.get("cal_minutes", 60))))
+        pick.activated.connect(lambda i: (s.set("cal_minutes", pick.itemData(i)), w.reload()))
+        self.line(box, "길이를 모를 때", pick, sub="같은 이름의 자주 쓰는 블록이 있으면 그 길이")
+
+    def toggle_cal(self, i):
+        chosen = set(self.store.get("cal_cats", [1, 2, 3]))
+        chosen ^= {i}
+        self.store.set("cal_cats", sorted(chosen))
+        self.win.reload()
+        self.later()
+
+    # ── 백업·정보 ──
+    def page_backup(self, box):
+        s, w = self.store, self.win
+        self.head(box, "백업", True)
+        self.backup_button = push("되살리기", self.pick_backup)
+        self.line(box, "하루 한 번 백업 (14일치)", self.backup_button)
+        self.head(box, "설정 옮기기")
+        self.line(box, "테마·글꼴·그림·스티커·아이콘", push("내보내기", self.export_settings), push("불러오기", self.import_settings))
+        box.addWidget(QLabel("루틴과 일정, 연동 키는 넣지 않습니다. 루틴은 연동으로 옮겨져요.", objectName="sub", wordWrap=True))
+        update = w.actions_.get("update")
+        if update:
+            self.head(box, "프로그램 정보")
+            about.fill(box, update.name, update, lambda text: QLabel(text, objectName="sub", wordWrap=True))
+
+    def pick_backup(self):
+        backups = self.store.backups()
+        if not backups:
+            return QMessageBox.information(self, "백업", "아직 백업이 없습니다. 하루에 한 번, 켤 때 만들어집니다.")
+        m = QMenu(self)
+        for day, f in backups:
+            m.addAction(f"{day.month}월 {day.day}일 ({'월화수목금토일'[day.weekday()]}) 상태로", lambda d=day, f=f: self.restore_backup(d, f))
+        m.exec(self.backup_button.mapToGlobal(self.backup_button.rect().bottomLeft()))
+
+    def restore_backup(self, day, f):
+        ask = QMessageBox(QMessageBox.Question, "백업에서 되살리기",
+                          f"루틴과 일정을 {day.month}월 {day.day}일 상태로 되돌릴까요?\n\n바로 Ctrl+Z를 누르면 원래대로 돌아옵니다. 연동 중이면 다른 기기에도 반영됩니다.",
+                          parent=self)
+        go = ask.addButton("되돌리기", QMessageBox.AcceptRole)
+        ask.addButton("취소", QMessageBox.RejectRole)
+        ask.exec()
+        if ask.clickedButton() is go:
+            self.store.backup()
+            self.store.restore_backup(f)
+
+    def export_settings(self):
+        from . import transfer
+        path, _ = QFileDialog.getSaveFileName(self, "설정 내보내기", "브로콜리 설정.broccoli", "브로콜리 설정 (*.broccoli)")
+        if path:
+            try:
+                transfer.export(self.store, path)
+            except OSError:
+                return QMessageBox.warning(self, "설정 옮기기", "파일을 저장하지 못했습니다.")
+            QMessageBox.information(self, "설정 옮기기", "저장했습니다. 다른 PC의 브로콜리 설정에서 '불러오기'로 여세요.")
+
+    def import_settings(self):
+        from . import transfer
+        path, _ = QFileDialog.getOpenFileName(self, "설정 불러오기", "", "브로콜리 설정 (*.broccoli)")
+        if not path:
+            return
+        try:
+            transfer.load(self.store, path)
+        except Exception:
+            return QMessageBox.warning(self, "설정 옮기기", "브로콜리 설정 파일이 아니거나 읽을 수 없습니다.")
+        QMessageBox.information(self, "설정 옮기기", "불러왔습니다. 브로콜리를 다시 켭니다.")
+        self.win.actions_["restart"]()
