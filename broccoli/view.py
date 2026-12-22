@@ -213,71 +213,27 @@ class NowCard(QWidget):
 
 
 class PomoCard(Picture):
-    """뽀모도로. 넣은 그림이 칸 전체의 배경이 되고, 그 위에 남은 시간과 단추를 얹는다."""
+    """뽀모도로. 넣은 그림이 칸 전체의 배경이 되고, 그 위에 남은 시간과 단추를 얹는다. 모양은 미니모드와 같다."""
 
     def __init__(self, win):
+        from .mini import PomoFace
         super().__init__(win, "pomo_covers", "pomo", "")
-        self.pomo = win.pomo
+        self.face = PomoFace
+        PomoFace.setup_face(self, win, True)
         self.picture = self  # 예전 이름 (V 메뉴의 그림 넘기는 간격)
         self.text = self
-        row = QHBoxLayout()
-        row.setSpacing(px(5))
-        self.go = QPushButton(objectName="pomo")
-        self.skip = QPushButton("건너뛰기", objectName="pomo2")
-        self.stop = QPushButton("멈춤", objectName="pomo2")
-        for b, act in ((self.go, self.pomo.toggle), (self.skip, self.pomo.skip), (self.stop, self.pomo.stop)):
-            b.setCursor(Qt.PointingHandCursor)
-            b.clicked.connect(act)
-            row.addWidget(b)
-        row.addStretch(1)
-        col = QVBoxLayout(self)
-        col.addStretch(1)
-        col.addLayout(row)
-        self.pomo.changed.connect(self.refresh)
-        self.refresh()
 
     def fit(self):
-        self.setFixedHeight(px(112))
-        self.layout().setContentsMargins(px(12), 0, px(12), px(10))
-        t = self.win.t
-        base = f"border: 0; border-radius: {px(4)}px; font-size: {px(11)}px; padding: 0 {px(10)}px; min-height: {px(24)}px; max-height: {px(24)}px;"
-        self.setStyleSheet(
-            f"QPushButton#pomo {{ {base} background: {t['accent']}; color: {theme.ink_on(t['accent'])}; font-weight: 700; }}"
-            f"QPushButton#pomo2 {{ {base} background: rgba(255,255,255,46); color: #FFFFFF; }}"
-            "QPushButton#pomo2:hover { background: rgba(255,255,255,80); }")
+        self.face.fit_face(self, px(80))
 
     def refresh(self):
-        p = self.pomo
-        self.go.setText("시작" if p.phase == "idle" else "다시 시작" if p.paused else "일시정지")
-        self.skip.setVisible(p.phase != "idle")
-        self.stop.setVisible(p.phase != "idle")
-        self.update()
+        self.face.refresh(self)
 
     def paintEvent(self, _):
-        p, t = QPainter(self), self.win.t
-        r = QRectF(self.rect())
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
-        if self.slides.items:
-            self.slides.paint(p, r, self.over)
-            from PySide6.QtGui import QLinearGradient
-            shade = QLinearGradient(0, 0, r.width(), 0)  # 글자가 잘 보이게 왼쪽을 어둡게
-            shade.setColorAt(0, QColor(0, 0, 0, 150))
-            shade.setColorAt(1, QColor(0, 0, 0, 40))
-            p.fillRect(r, shade)
-        else:
-            p.fillRect(r, QColor("#3A4334" if not t["dark"] else "#2E2E33"))
-            p.setPen(QColor(255, 255, 255, 110))
-            p.setFont(font(10))
-            p.drawText(r.adjusted(0, px(8), -px(10), 0), Qt.AlignRight | Qt.AlignTop, "우클릭해서 배경 그림 넣기")
-        now, _ = self.win.store.now_next()
-        label = self.pomo.label() + (f" · {now['title']}" if now and self.pomo.phase == "focus" else "")
-        w = self.width() - px(24)
-        p.setPen(QColor(255, 255, 255, 200))
-        p.setFont(font(10))
-        p.drawText(QRect(px(12), px(8), w, px(16)), Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(label, Qt.ElideRight, w))
-        p.setPen(QColor("#FFFFFF"))
-        p.setFont(font(28, 700))
-        p.drawText(QRect(px(12), px(24), w, px(40)), Qt.AlignLeft | Qt.AlignVCenter, self.pomo.text())
+        self.face.paint_face(self, self.over)
+
+    def arrow(self, pos):
+        return 0
 
 
 class Habits(QWidget):
@@ -331,25 +287,39 @@ class Habits(QWidget):
             tx = x + p.fontMetrics().horizontalAdvance(title) + px(8)
             p.setFont(font(11))
             p.setPen(QColor(t["icon"] if done else t["sub"]))
+            cups = []
             if h.get("how") == "count" and h.get("goal", 1) <= 12:
-                cup, gap = px(8), px(3)
+                cup, gap = px(9), px(3)
                 need = h["goal"] * (cup + gap)
                 if tx + need + px(34) < w:
+                    edge = QColor(t["icon"])
                     for i in range(h["goal"]):
                         c = QRectF(tx + i * (cup + gap), r.center().y() - px(6), cup, px(12))
-                        p.setPen(QPen(QColor(t["blue"]), px(1.3)))
-                        p.setBrush(QColor(theme.mix(t["blue"], t["side"], .55)) if i < v else Qt.NoBrush)
-                        p.drawRoundedRect(c, 1, 1)
-                    p.setPen(QColor(t["sub"]))
+                        p.setPen(QPen(edge, px(1.2)))
+                        p.setBrush(QColor(t["accent"]) if i < v else Qt.NoBrush)
+                        p.drawRoundedRect(c, px(2), px(2))
+                        cups.append(c.adjusted(-gap / 2, -px(6), gap / 2, px(6)))
+                    p.setPen(QColor(t["icon"] if done else t["sub"]))
             right = "완료" if h.get("how") == "check" and done else f"{v:,}/{h.get('goal', 1):,}{h.get('unit', '')}"
             if h.get("how") == "check" and not done:
                 right = "0/1"
             p.drawText(QRect(0, y, w, line), Qt.AlignRight | Qt.AlignVCenter, right)
-            self.rows.append((r, h))
+            self.rows.append((r, h, cups))
             y += line
 
     def at(self, pos):
-        return next((h for r, h in self.rows if r.contains(pos)), None)
+        return next((h for r, h, _ in self.rows if r.contains(pos)), None)
+
+    def cup_at(self, pos):
+        """횟수 칸을 눌렀으면 몇 번째 칸인지 (1부터)."""
+        for _, h, cups in self.rows:
+            for i, c in enumerate(cups):
+                if c.contains(QPointF(pos)):
+                    return h, i + 1
+        return None, 0
+
+    def mousePressEvent(self, e):
+        e.accept()  # 눌림을 받아야 뗄 때(클릭)도 이 칸으로 온다
 
     def on_plus(self, pos):
         return getattr(self, "plus", QRect()).contains(pos) or (not self.rows and QRect(0, px(24), self.width(), px(40)).contains(pos))
@@ -359,9 +329,15 @@ class Habits(QWidget):
         self.setCursor(Qt.PointingHandCursor if self.at(pos) or self.on_plus(pos) else Qt.ArrowCursor)
 
     def mouseReleaseEvent(self, e):
-        if e.button() == Qt.LeftButton and self.on_plus(e.position().toPoint()):
-            return self.win.add_habit()
-        h = self.at(e.position().toPoint())
+        pos = e.position().toPoint()
+        if e.button() == Qt.LeftButton and self.on_plus(pos):
+            return QTimer.singleShot(0, self.win.add_habit)
+        h, n = self.cup_at(pos)
+        if h and e.button() == Qt.LeftButton:  # n번째 칸을 누르면 n잔. 이미 n잔이면 하나 줄인다
+            today = dt.date.today()
+            self.win.store.set_tick(h, today, n - 1 if self.win.store.tick(h, today) == n else n)
+            return
+        h = self.at(pos)
         if not h or e.button() != Qt.LeftButton:
             return
         store, today = self.win.store, dt.date.today()
@@ -424,11 +400,17 @@ class Side(QWidget):
         m = px(14)
         self.layout().setContentsMargins(m, m, m, m)
         w = self.width() - 2 * m
-        self.picture.setFixedHeight(round(w * self.win.store.get("cover_ratio", 1.25)))
         self.date.setFixedHeight(px(18))
         self.now.setFixedHeight(px(62))
         self.pomo.fit()
         self.pomo.setVisible(self.win.store.get("pomo_on", True))
+        # 그림은 폭에 맞춘 높이지만, 창이 낮으면 다른 칸이 겹치지 않게 줄인다
+        others = px(18) + px(62) + 3 * px(8) + px(6) + 1 + px(12) + px(24 + 2 * 30)
+        if self.pomo.isVisibleTo(self):
+            others += self.pomo.height() + px(8)
+        room = self.height() - 2 * m - others
+        self.picture.setFixedHeight(max(0, min(round(w * self.win.store.get("cover_ratio", 1.25)), room)))
+        self.picture.setVisible(room >= px(60))
         self.habits.setMinimumHeight(px(60))
         self.divider.setFixedHeight(1)
         self.divider.setStyleSheet(f"background: {self.win.t['line']};")
@@ -511,9 +493,9 @@ class VButton(QPushButton):
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(t["strong"]))
-        p.drawRoundedRect(r, px(5), px(5))
+        p.drawRoundedRect(r, px(9), px(9))
         c, up = r.center(), -1 if self.open_ else 1
-        p.setPen(QPen(QColor(t["on_strong"]), px(1.8), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(t["on_strong"]), px(2), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.drawPolyline([QPointF(c.x() - px(5), c.y() - px(2.5) * up), QPointF(c.x(), c.y() + px(2.5) * up), QPointF(c.x() + px(5), c.y() - px(2.5) * up)])
 
 
@@ -824,8 +806,9 @@ class Window(QWidget):
         self.setMinimumSize(1, 1)
         self.setMaximumSize(16777215, 16777215)
         self.show_parts()
-        if on:
-            self.side.pomo.slides.items = self.store.get("pomo_covers") or []
+        for pic in (self.side.pomo, self.mini_view.band):  # 두 곳이 같은 뽀모도로 그림 목록을 쓴다
+            pic.slides.items = self.store.get("pomo_covers") or []
+            pic.slides.index = min(pic.slides.index, max(0, len(pic.slides.items) - 1))
         self.lay_out()
         self.bring_place()
         self.reload()

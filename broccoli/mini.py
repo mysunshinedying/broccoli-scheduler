@@ -34,7 +34,7 @@ class PomoButton(QAbstractButton):
         if self.main:
             p.setBrush(QColor(t["accent"]))
         else:
-            p.setBrush(QColor(255, 255, 255, 90 if self.underMouse() else 50))
+            p.setBrush(QColor(0, 0, 0, 120 if self.underMouse() else 80))  # 밝은 그림 위에서도 보이게
         p.drawRoundedRect(r, px(4), px(4))
         p.setBrush(QColor(theme.ink_on(t["accent"]) if self.main else "#FFFFFF"))
         c, k = r.center(), px(1)
@@ -50,13 +50,57 @@ class PomoButton(QAbstractButton):
             p.drawRect(QRectF(c.x() - 5 * k, c.y() - 5 * k, 10 * k, 10 * k))
 
 
-class Band(QWidget):
-    """뽀모도로 띠. 그림은 큰 화면의 뽀모도로 그림을 같이 쓴다."""
+_shadows = {}
 
-    def __init__(self, win):
-        super().__init__()
-        self.win, self.pomo = win, win.pomo
-        self.setMouseTracking(True)
+
+def soft_shadow(text, f, size, align, dark, blur):
+    """글자 모양을 흐리게 번진 그림자 그림으로. 같은 글자는 다시 만들지 않는다."""
+    key = (text, f.toString(), size.width(), size.height(), int(align), dark, blur)
+    if key not in _shadows:
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QGraphicsBlurEffect, QGraphicsPixmapItem, QGraphicsScene
+        from PySide6.QtGui import QPixmap
+        m = blur * 2
+        img = QImage(size.width() + 2 * m, size.height() + 2 * m, QImage.Format_ARGB32_Premultiplied)
+        img.fill(Qt.transparent)
+        q = QPainter(img)
+        q.setFont(f)
+        q.setPen(QColor(0, 0, 0, 200) if dark else QColor(255, 255, 255, 220))
+        q.drawText(QRect(m, m, size.width(), size.height()), align, text)
+        q.end()
+        scene = QGraphicsScene()
+        item = QGraphicsPixmapItem(QPixmap.fromImage(img))
+        effect = QGraphicsBlurEffect()
+        effect.setBlurRadius(blur)
+        effect.setBlurHints(QGraphicsBlurEffect.QualityHint)
+        item.setGraphicsEffect(effect)
+        scene.addItem(item)
+        out = QImage(img.size(), QImage.Format_ARGB32_Premultiplied)
+        out.fill(Qt.transparent)
+        q = QPainter(out)
+        scene.render(q, QRectF(out.rect()), QRectF(0, 0, img.width(), img.height()))
+        q.end()
+        if len(_shadows) > 40:
+            _shadows.clear()
+        _shadows[key] = (out, m)
+    return _shadows[key]
+
+
+def shadow_text(p, rect, align, text, color="#FFFFFF"):
+    """그림 위 글자: 진한 그라데이션 대신 은은하게 번진 그림자로 읽히게. 글자가 어두우면 밝은 번짐."""
+    dark = theme.light(color) > .35
+    img, m = soft_shadow(text, p.font(), rect.size(), align, dark, max(4, px(6)))
+    p.drawImage(rect.x() - m, rect.y() - m + 1, img)
+    p.setPen(QColor(color))
+    p.drawText(rect, align, text)
+
+
+class PomoFace:
+    """큰 화면 뽀모도로 칸과 미니모드 뽀모도로 띠가 같이 쓰는 모양:
+    왼쪽에 '집중 1/4' 바로 아래 남은 시간, 오른쪽에 아이콘 단추 (가운데 줄 맞춤), 맨 아래 진행 줄."""
+
+    def setup_face(self, win, big):
+        self.win, self.pomo, self.big = win, win.pomo, big
         row = QHBoxLayout(self)
         row.addStretch(1)
         self.go = PomoButton(win, "play", "시작", self.pomo.toggle, main=True)
@@ -66,10 +110,10 @@ class Band(QWidget):
             row.addWidget(b)
         self.pomo.changed.connect(self.refresh)
 
-    def fit(self):
-        self.setFixedHeight(px(62))
+    def fit_face(self, height):
+        self.setFixedHeight(height)
         self.layout().setContentsMargins(0, 0, px(12), 0)
-        self.layout().setSpacing(px(6))
+        self.layout().setSpacing(px(5))
         for b in (self.go, self.skip, self.stop):
             b.fit()
         self.refresh()
@@ -83,36 +127,72 @@ class Band(QWidget):
         self.go.update()
         self.update()
 
-    def paintEvent(self, _):
+    def arrow(self, pos):
+        return 0  # 단추 자리와 겹쳐서 화살표는 안 쓴다 (넘기기는 우클릭·자동)
+
+    def paint_face(self, hover):
         p, t = QPainter(self), self.win.t
         p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.setRenderHint(QPainter.TextAntialiasing)
         r = QRectF(self.rect())
-        slides = self.win.side.pomo.slides
-        if slides.items:
-            slides.paint(p, r, False)
-            shade = QLinearGradient(0, 0, r.width(), 0)
-            shade.setColorAt(0, QColor(0, 0, 0, 150))
-            shade.setColorAt(1, QColor(0, 0, 0, 30))
+        if self.slides.items:
+            self.slides.paint(p, r, False)
+            shade = QLinearGradient(0, 0, r.width(), 0)  # 아주 옅게만
+            shade.setColorAt(0, QColor(0, 0, 0, 60))
+            shade.setColorAt(.6, QColor(0, 0, 0, 15))
+            shade.setColorAt(1, QColor(0, 0, 0, 0))
             p.fillRect(r, shade)
         else:
             p.fillRect(r, QColor("#3A4334" if not t["dark"] else "#2E2E33"))
+            if self.big:
+                p.setPen(QColor(255, 255, 255, 110))
+                p.setFont(font(9))
+                p.drawText(r.adjusted(0, px(5), -px(8), 0), Qt.AlignRight | Qt.AlignTop, "우클릭해서 배경 그림 넣기")
         now, _ = self.win.store.now_next()
         label = self.pomo.label() + (f" · {now['title']}" if now and self.pomo.phase == "focus" else "")
-        w = self.width() - px(120)
-        p.setPen(QColor(255, 255, 255, 200))
-        p.setFont(font(10))
-        p.drawText(QRect(px(12), px(7), w, px(15)), Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(label, Qt.ElideRight, w))
-        p.setPen(QColor("#FFFFFF"))
-        p.setFont(font(24, 700))
-        p.drawText(QRect(px(12), px(22), w, px(32)), Qt.AlignLeft | Qt.AlignVCenter, self.pomo.text())
+        buttons = sum(b.width() + px(5) for b in (self.go, self.skip, self.stop) if b.isVisible())
+        w = int(r.width()) - px(24) - buttons
+        size = 26 if self.big else 24
+        top = int(r.height() / 2) - px(size // 2 + 9)  # 글씨 두 줄을 한 덩어리로 가운데에
+        store = self.win.store
+        ink = store.get("pomo_ink") or "#FFFFFF"  # 뽀모도로 글씨만 따로 (설정 → 뽀모도로)
+        family = store.get("pomo_font") or ""
+        small, large = font(10, 600), font(size, 700)
+        if family:
+            small.setFamily(family)
+            large.setFamily(family)
+        p.setFont(small)
+        shadow_text(p, QRect(px(12), top, w, px(15)), Qt.AlignLeft | Qt.AlignVCenter,
+                    p.fontMetrics().elidedText(label, Qt.ElideRight, w), ink)
+        p.setFont(large)
+        shadow_text(p, QRect(px(12), top + px(13), w, px(size + 8)), Qt.AlignLeft | Qt.AlignVCenter, self.pomo.text(), ink)
         if self.pomo.phase != "idle":  # 이번 집중·휴식이 얼마나 지났는지
             whole = self.pomo.minutes(self.pomo.phase) * 60
             part = 1 - self.pomo.left() / max(1, whole)
-            p.fillRect(QRectF(0, r.height() - px(3), r.width(), px(3)), QColor(255, 255, 255, 40))
+            p.fillRect(QRectF(0, r.height() - px(3), r.width(), px(3)), QColor(255, 255, 255, 60))
             p.fillRect(QRectF(0, r.height() - px(3), r.width() * part, px(3)), QColor(t["accent"]))
 
-    def mouseDoubleClickEvent(self, e):
-        self.win.mini_view.mouseDoubleClickEvent(e)
+
+def make_band(win):
+    from .view import Picture
+
+    class Band(PomoFace, Picture):
+        """미니모드 뽀모도로 띠. 그림은 큰 화면의 뽀모도로 그림과 같은 목록을 쓰지만, 크기에 맞게 따로 그린다."""
+
+        def __init__(self):
+            Picture.__init__(self, win, "pomo_covers", "pomo", "")
+            self.setup_face(win, False)
+
+        def fit(self):
+            self.fit_face(px(62))
+
+        def paintEvent(self, _):
+            self.paint_face(self.over)
+
+        def mouseDoubleClickEvent(self, e):
+            win.mini_view.mouseDoubleClickEvent(e)
+
+    return Band()
 
 
 class MiniView(QWidget):
@@ -120,7 +200,7 @@ class MiniView(QWidget):
         super().__init__()
         self.win = win
         self.from_ = None
-        self.band = Band(win)
+        self.band = make_band(win)
         box = QVBoxLayout(self)
         box.setContentsMargins(1, 1, 1, 1)
         box.setSpacing(0)
