@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDateTime
 
 /** 화면이 보는 상태. 저장소와 동기화는 Core가 맡고, 화면(Compose)은 rev가 바뀌면 다시 그린다. */
-class AppState(context: Context, private val scope: CoroutineScope) {
+class AppState(private val context: Context, private val scope: CoroutineScope) {
     private val core = Core.init(context)
     val store get() = core.store
 
@@ -40,7 +40,10 @@ class AppState(context: Context, private val scope: CoroutineScope) {
 
     fun widgets() {
         widgetJob?.cancel()
-        widgetJob = scope.launch { delay(400); withContext(Dispatchers.IO) { Core.refreshWidgets() } }
+        widgetJob = scope.launch {
+            delay(400)
+            withContext(Dispatchers.IO) { Core.refreshWidgets(); runCatching { Notes.run(context) }.onFailure { log(it) } }  // 알림도 다시 예약
+        }
     }
 
     fun palette(systemDark: Boolean) = core.palette(systemDark)

@@ -780,6 +780,9 @@ fun SettingsScreen(app: AppState, pal: Palette) {
         }
 
         Divider(pal)
+        NoteSettings(app, pal)
+
+        Divider(pal)
         T("연동", 15, pal.ink, 700)
         T(app.error ?: if (app.client != null) (app.last?.format(DateTimeFormatter.ofPattern("HH:mm"))?.let { "$it 동기화됨" } ?: "연결 중") else "아직 연동하지 않았어요.",
             13, if (app.error != null) pal.red else pal.sub)
@@ -821,6 +824,56 @@ fun SettingsScreen(app: AppState, pal: Palette) {
     if (importing) CalImport(app, pal) { importing = false }
     catEdit?.let { CatEditor(app, pal, it.ifEmpty { null }) { catEdit = null } }
     presetEdit?.let { PresetEditor(app, pal, it.ifEmpty { null }) { presetEdit = null } }
+}
+
+@Composable
+fun OnOff(pal: Palette, text: String, on: Boolean, sub: String = "", set: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable { set(!on) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { T(text, 14, pal.ink); if (sub.isNotEmpty()) T(sub, 12, pal.sub) }
+        Box(Modifier.size(44.dp, 26.dp).clip(RoundedCornerShape(13.dp)).background(c(if (on) pal.accent else pal.line)).padding(3.dp),
+            if (on) Alignment.CenterEnd else Alignment.CenterStart) {
+            Box(Modifier.size(20.dp).clip(RoundedCornerShape(10.dp)).background(c(if (on) pal.icon else pal.body)))
+        }
+    }
+}
+
+/** 설정 → 알림 (PC와 같은 이름의 설정, 이 폰에만 저장) */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NoteSettings(app: AppState, pal: Palette) {
+    val store = app.store
+    var rev by remember { mutableIntStateOf(0) }
+    fun set(k: String, v: Any?) { store.set(k, v); rev++; app.widgets() }
+    key(rev) {
+        T("알림", 15, pal.ink, 700)
+        val on = store.getBool("note_on", true)
+        OnOff(pal, "알림 켜기", on, "블록 시작·다음 블록·못 채운 루틴을 알려줘요") { set("note_on", it) }
+        if (on) {
+            OnOff(pal, "블록 시작 알림", store.getBool("note_start", true)) { set("note_start", it) }
+            if (store.getBool("note_start", true)) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val now = store.getInt("note_before", 5)
+                for ((m, s) in listOf(0 to "시작할 때", 5 to "5분 전", 10 to "10분 전", 15 to "15분 전")) Pick(pal, s, now == m) { set("note_before", m) }
+            }
+            OnOff(pal, "다음 블록 미리 알림", store.getBool("note_next", true), "지금 블록이 끝나기 5분 전에") { set("note_next", it) }
+            OnOff(pal, "루틴 알림", store.getBool("note_habit", true), "정한 시각까지 못 채운 루틴만") { set("note_habit", it) }
+            if (store.getBool("note_habit", true)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("알림 시각", 14, pal.ink)
+                TimeBtn(pal, parseHm(store.getString("note_habit_time", "21:00")) ?: (21 * 60)) { set("note_habit_time", hm(minOf(it, DAY - 1))) }
+            }
+            val off = Notes.off(store)
+            if (off.isNotEmpty()) {
+                val names = store.all("block").associate { it.getString("id") to it.optString("title") } + store.habits().associate { it.getString("id") to it.optString("title") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    T("알림 끈 것: " + off.joinToString { names[it] ?: "지운 것" }, 13, pal.sub, modifier = Modifier.weight(1f))
+                    Btn(pal, "다시 켜기") { set("note_off", JSONArray()) }
+                }
+            }
+            if (store.getString("note_mute", "") == LocalDate.now().toString()) Row(verticalAlignment = Alignment.CenterVertically) {
+                T("오늘은 알림 그만", 13, pal.sub, modifier = Modifier.weight(1f))
+                Btn(pal, "다시 켜기") { set("note_mute", null) }
+            }
+        }
+    }
 }
 
 @Composable

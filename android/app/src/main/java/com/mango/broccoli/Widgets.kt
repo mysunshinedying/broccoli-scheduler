@@ -128,8 +128,8 @@ class PlusOne : ActionCallback {
         val v = store.tick(h, today)
         store.setTick(h, today, if (h.optString("how") == "check") (if (v > 0) 0 else 1) else v + 1)
         NowWidget().updateAll(context)
-        WorkManager.getInstance(context).enqueueUniqueWork("push", ExistingWorkPolicy.REPLACE,
-            OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(5, TimeUnit.SECONDS).build())
+        SyncWorker.pushSoon(context)
+        Notes.run(context)
     }
 }
 
@@ -138,11 +138,16 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val core = Core.init(applicationContext)
         core.syncOnce()
         Core.refreshWidgets()
+        Notes.run(applicationContext)  // 다른 기기에서 바뀐 블록으로 알림을 다시 예약
         scheduleNext(applicationContext)
         return Result.success()
     }
 
     companion object {
+        /** 위젯·알림에서 고친 것을 곧 올린다 */
+        fun pushSoon(context: Context) = WorkManager.getInstance(context).enqueueUniqueWork("push", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(5, TimeUnit.SECONDS).build())
+
         fun schedule(context: Context) {
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("sync", ExistingPeriodicWorkPolicy.KEEP,
                 PeriodicWorkRequestBuilder<SyncWorker>(30, TimeUnit.MINUTES).build())
