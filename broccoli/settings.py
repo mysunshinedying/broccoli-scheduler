@@ -1,5 +1,5 @@
 """설정 창: 왼쪽에 탭, 오른쪽은 한 줄씩. 늘 브로콜리 창보다 위에 뜬다."""
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (QColorDialog, QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QStackedWidget,
@@ -150,6 +150,29 @@ class Settings(QDialog):
                 after(on)
         box.addWidget(Switch(self.c, text, self.store.get(key, base), act, sub))
 
+    def slider(self, text, value, low, high, changed):
+        """캘린더와 같은 끌어서 바꾸는 막대. 손을 멈추면 적용한다."""
+        row = QHBoxLayout()
+        row.addWidget(QLabel(text))
+        bar = QSlider(Qt.Horizontal, minimum=low, maximum=high, singleStep=5, pageStep=10, value=value)
+        bar.wheelEvent = lambda e: e.ignore()
+        shown = QLabel(f"{value}%", alignment=Qt.AlignRight | Qt.AlignVCenter)
+        shown.setFixedWidth(44)
+        later = QTimer(self, singleShot=True, interval=300, timeout=lambda: changed(bar.value()))
+        bar.valueChanged.connect(lambda v: (shown.setText(f"{v}%"), later.start()))
+        row.addWidget(bar, 1)
+        row.addWidget(shown)
+        return row
+
+    @staticmethod
+    def full_height(listing):
+        """목록 안에서 따로 스크롤되지 않게 내용 높이만큼 키운다 (바깥 쪽만 스크롤)."""
+        listing.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        listing.wheelEvent = lambda e: e.ignore()
+        for i in range(listing.count()):
+            listing.item(i).setSizeHint(QSize(0, 30))
+        listing.setFixedHeight(max(1, listing.count()) * 30 + 2 * listing.frameWidth() + 6)
+
     def stepper(self, value, low, high, step, changed, unit=""):
         """− 값 + 칸."""
         w = QWidget()
@@ -205,8 +228,8 @@ class Settings(QDialog):
             self.line(box, "직접 고른 색", push("테마 색으로 되돌리기", lambda: (s.set("own", None), w.apply_look(), self.later())))
         self.head(box, "글자")
         self.line(box, "글꼴", FontBox(s.get("font", ""), lambda name: (s.set("font", name), w.apply_look())))
-        self.line(box, "글자 크기", self.stepper(s.get("text", 100), 80, 150, 10, lambda v: (s.set("text", v), w.apply_look()), "%"))
-        self.line(box, "화면 크기", self.stepper(s.get("scale", 100), 70, 150, 10, lambda v: w.set_scale(v), "%"))
+        box.addLayout(self.slider("글자 크기", s.get("text", 100), 80, 150, lambda v: (s.set("text", v), w.apply_look())))
+        box.addLayout(self.slider("화면 크기", s.get("scale", 100), 70, 150, w.set_scale))
         self.head(box, "앱 아이콘")
         row = [push("내 그림으로", self.pick_icon)]
         if ownicon.path(s.folder).exists():
@@ -264,7 +287,6 @@ class Settings(QDialog):
         self.head(box, "분류", True)
         box.addWidget(QLabel("블록 색은 분류를 따라갑니다. 처음엔 비어 있어요. 더블클릭하면 이름을 바꿉니다.", objectName="sub"))
         self.cats = QListWidget()
-        self.cats.setFixedHeight(170)
         self.cats.itemDoubleClicked.connect(lambda i: self.rename_cat(i.data(Qt.UserRole)))
         self.fill_cats()
         box.addWidget(self.cats)
@@ -278,7 +300,6 @@ class Settings(QDialog):
         self.head(box, "자주 쓰는 블록")
         box.addWidget(QLabel("시간표 아래 칩으로 나옵니다. 누르면 다음 빈 시간에, 끌면 원하는 시간에 들어가요.", objectName="sub", wordWrap=True))
         self.presets = QListWidget()
-        self.presets.setFixedHeight(140)
         self.presets.itemDoubleClicked.connect(lambda i: self.edit_preset(s.one(i.data(Qt.UserRole))))
         self.fill_presets()
         box.addWidget(self.presets)
@@ -291,7 +312,7 @@ class Settings(QDialog):
 
         self.head(box, "겹칠 때")
         pick = QComboBox()
-        for key, text in (("push", "뒤로 밀기"), ("skip", "그날은 빼기"), ("keep", "겹쳐 두기")):
+        for key, text in (("push", "뒤로 밀기"), ("cover", "덮어쓰기"), ("skip", "그날은 빼기"), ("keep", "겹쳐 두기")):
             pick.addItem(text, key)
         pick.setCurrentIndex(max(0, pick.findData(s.get("overlap", "push"))))
         pick.activated.connect(lambda i: (s.set("overlap", pick.itemData(i)), w.reload()))
@@ -312,6 +333,7 @@ class Settings(QDialog):
             item.setBackground(QColor(c.get("color") or theme.cat_color(n, dark)))
             item.setForeground(QColor(theme.ink_on(c.get("color") or theme.cat_color(n, dark))))
             self.cats.addItem(item)
+        self.full_height(self.cats)
 
     def add_cat(self):
         name, ok = QInputDialog.getText(self, "새 분류", "이름")
@@ -351,6 +373,7 @@ class Settings(QDialog):
                                    (f"   · {cats[p['cat']]}" if p.get("cat") in cats else ""))
             item.setData(Qt.UserRole, p["id"])
             self.presets.addItem(item)
+        self.full_height(self.presets)
 
     def edit_preset(self, p):
         d = QDialog(self, Qt.Dialog | Qt.WindowStaysOnTopHint | Qt.WindowCloseButtonHint)
@@ -399,6 +422,9 @@ class Settings(QDialog):
         if "autostart" in w.actions_:
             box.addWidget(Switch(self.c, "켤 때 같이 시작", s.get("autostart", False), w.actions_["autostart"]))
         self.switch(box, "hide_taskbar", "작업 표시줄에 안 보이기", False, lambda on: w.update_taskbar(), "트레이 아이콘으로 엽니다")
+        self.head(box, "미니모드")
+        box.addWidget(QLabel("위쪽 제목(이번 주)이나 날짜를 더블클릭하면 미니모드, 미니모드에서 더블클릭하면 원래 크기예요.", objectName="sub", wordWrap=True))
+        box.addWidget(Switch(self.c, "미니모드에 뽀모도로 보이기", s.get("mini_pomo", True), w.set_mini_pomo))
 
     # ── 연동 ──
     def page_link(self, box):
@@ -408,7 +434,8 @@ class Settings(QDialog):
         self.link_text = QLabel(link().status() if link else "", wordWrap=True)
         box.addWidget(self.link_text)
         if "open_link" in w.actions_:
-            self.line(box, "Firebase 키", push("연동 설정…", lambda: w.actions_["open_link"](self)), sub="캘린더와 같은 키를 쓰면 돼요")
+            self.line(box, "Firebase 키", push("연동 설정", lambda: w.actions_["open_link"](self)),
+                      sub="캘린더와 같은 키를 쓰면 돼요")
         self.head(box, "캘린더에서 가져오기")
         self.switch(box, "cal_on", "토마토 캘린더 일정 가져오기", True, lambda on: (w.reload(), link and link().run()),
                     "시간이 있는 일정만 · 캘린더에는 쓰지 않아요")

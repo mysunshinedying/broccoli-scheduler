@@ -151,7 +151,7 @@ class WeekView(QWidget):
         if inner.height() > fm.height() + px(10):
             p.setFont(font(9))
             p.setPen(QColor(theme.mix(ink, fill.name(), .3)))
-            when = f"{hm(blk['start'])}~{hm(blk['end'])}" + (" · 밀림" if blk.get("was") is not None else "")
+            when = f"{hm(blk['start'])}~{hm(blk['end'])}" + (" · 밀림" if blk.get("was") is not None else " · 잘림" if blk.get("cut") else "")
             p.drawText(inner.adjusted(0, fm.height(), 0, 0), Qt.AlignLeft | Qt.AlignTop,
                        p.fontMetrics().elidedText(when, Qt.ElideRight, int(inner.width())))
 

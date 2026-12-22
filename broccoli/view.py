@@ -1,4 +1,4 @@
-"""브로콜리 창: 왼쪽 판(그림, 지금/다음, 뽀모도로, 작은 루틴) + 오른쪽 이번 주 시간표."""
+"""브로콜리 창: 왼쪽 판(그림, 지금/다음, 뽀모도로, 루틴) + 오른쪽 이번 주 시간표."""
 import datetime as dt
 import sys
 import time
@@ -115,7 +115,7 @@ class Picture(Mover):
             m.addAction("이 그림 편집", self.edit_cover)
             m.addAction("이 그림 빼기", lambda: self.remove_cover(self.slides.index))
             m.addSeparator()
-        m.addAction("그림 관리…" if self.slides.items else "그림 넣기…", self.manage)
+        m.addAction("그림 관리" if self.slides.items else "그림 넣기", self.manage)
         if self.key == "covers":
             m.addSeparator()
             for ratio, text in ((1.25, "세로 그림 자리"), (1.0, "정사각 그림 자리")):
@@ -212,67 +212,72 @@ class NowCard(QWidget):
         p.drawText(r.adjusted(pad, 0, -pad, -px(7)), Qt.AlignLeft | Qt.AlignBottom, p.fontMetrics().elidedText(text, Qt.ElideRight, int(r.width() - 2 * pad)))
 
 
-class PomoCard(QWidget):
-    """뽀모도로: 왼쪽에 그림, 오른쪽에 남은 시간과 단추."""
+class PomoCard(Picture):
+    """뽀모도로. 넣은 그림이 칸 전체의 배경이 되고, 그 위에 남은 시간과 단추를 얹는다."""
 
     def __init__(self, win):
-        super().__init__()
-        self.win, self.pomo = win, win.pomo
-        self.picture = Picture(win, "pomo_covers", "pomo", "우클릭해서\n그림 넣기")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(0)
-        row.addWidget(self.picture)
-        self.text = QWidget()
-        self.text.paintEvent = self.paint_text
-        col = QVBoxLayout(self.text)
-        col.setContentsMargins(px(10), 0, px(8), px(8))
-        col.addStretch(1)
-        buttons = QHBoxLayout()
-        buttons.setSpacing(px(5))
+        super().__init__(win, "pomo_covers", "pomo", "")
+        self.pomo = win.pomo
+        self.picture = self  # 예전 이름 (V 메뉴의 그림 넘기는 간격)
+        self.text = self
+        row = QHBoxLayout()
+        row.setSpacing(px(5))
         self.go = QPushButton(objectName="pomo")
         self.skip = QPushButton("건너뛰기", objectName="pomo2")
         self.stop = QPushButton("멈춤", objectName="pomo2")
         for b, act in ((self.go, self.pomo.toggle), (self.skip, self.pomo.skip), (self.stop, self.pomo.stop)):
             b.setCursor(Qt.PointingHandCursor)
             b.clicked.connect(act)
-            buttons.addWidget(b)
-        buttons.addStretch(1)
-        col.addLayout(buttons)
-        row.addWidget(self.text, 1)
+            row.addWidget(b)
+        row.addStretch(1)
+        col = QVBoxLayout(self)
+        col.addStretch(1)
+        col.addLayout(row)
         self.pomo.changed.connect(self.refresh)
         self.refresh()
 
     def fit(self):
-        h = px(100)
-        self.setFixedHeight(h)
-        self.picture.setFixedSize(h, h)
+        self.setFixedHeight(px(112))
+        self.layout().setContentsMargins(px(12), 0, px(12), px(10))
         t = self.win.t
-        self.text.setStyleSheet(
-            f"QPushButton#pomo {{ background: {t['accent']}; color: {t['on_accent']}; border: 0; padding: {px(3)}px {px(9)}px; font-size: {px(11)}px; font-weight: 700; }}"
-            f"QPushButton#pomo2 {{ background: transparent; color: {t['side_ink'] if not t['dark'] else '#FBF9FD'}; border: 1px solid {t['line']}; "
-            f"padding: {px(2)}px {px(7)}px; font-size: {px(10)}px; }}")
+        base = f"border: 0; border-radius: {px(4)}px; font-size: {px(11)}px; padding: 0 {px(10)}px; min-height: {px(24)}px; max-height: {px(24)}px;"
+        self.setStyleSheet(
+            f"QPushButton#pomo {{ {base} background: {t['accent']}; color: {theme.ink_on(t['accent'])}; font-weight: 700; }}"
+            f"QPushButton#pomo2 {{ {base} background: rgba(255,255,255,46); color: #FFFFFF; }}"
+            "QPushButton#pomo2:hover { background: rgba(255,255,255,80); }")
 
     def refresh(self):
         p = self.pomo
         self.go.setText("시작" if p.phase == "idle" else "다시 시작" if p.paused else "일시정지")
         self.skip.setVisible(p.phase != "idle")
         self.stop.setVisible(p.phase != "idle")
-        self.text.update()
+        self.update()
 
-    def paint_text(self, _):
-        p, t, w = QPainter(self.text), self.win.t, self.text.width()
-        bg = theme.mix(t["ink"], t["side"], .05) if not t["dark"] else "#2E2E33"
-        p.fillRect(self.text.rect(), QColor(bg))
-        ink = theme.ink_on(bg, t["ink"])
-        p.setPen(QColor(theme.mix(ink, bg, .4)))
-        p.setFont(font(10))
+    def paintEvent(self, _):
+        p, t = QPainter(self), self.win.t
+        r = QRectF(self.rect())
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        if self.slides.items:
+            self.slides.paint(p, r, self.over)
+            from PySide6.QtGui import QLinearGradient
+            shade = QLinearGradient(0, 0, r.width(), 0)  # 글자가 잘 보이게 왼쪽을 어둡게
+            shade.setColorAt(0, QColor(0, 0, 0, 150))
+            shade.setColorAt(1, QColor(0, 0, 0, 40))
+            p.fillRect(r, shade)
+        else:
+            p.fillRect(r, QColor("#3A4334" if not t["dark"] else "#2E2E33"))
+            p.setPen(QColor(255, 255, 255, 110))
+            p.setFont(font(10))
+            p.drawText(r.adjusted(0, px(8), -px(10), 0), Qt.AlignRight | Qt.AlignTop, "우클릭해서 배경 그림 넣기")
         now, _ = self.win.store.now_next()
         label = self.pomo.label() + (f" · {now['title']}" if now and self.pomo.phase == "focus" else "")
-        p.drawText(QRect(px(10), px(8), w - px(14), px(16)), Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(label, Qt.ElideRight, w - px(14)))
-        p.setPen(QColor(ink))
-        p.setFont(font(26, 700))
-        p.drawText(QRect(px(10), px(24), w - px(14), px(36)), Qt.AlignLeft | Qt.AlignVCenter, self.pomo.text())
+        w = self.width() - px(24)
+        p.setPen(QColor(255, 255, 255, 200))
+        p.setFont(font(10))
+        p.drawText(QRect(px(12), px(8), w, px(16)), Qt.AlignLeft | Qt.AlignVCenter, p.fontMetrics().elidedText(label, Qt.ElideRight, w))
+        p.setPen(QColor("#FFFFFF"))
+        p.setFont(font(28, 700))
+        p.drawText(QRect(px(12), px(24), w, px(40)), Qt.AlignLeft | Qt.AlignVCenter, self.pomo.text())
 
 
 class Habits(QWidget):
@@ -289,13 +294,18 @@ class Habits(QWidget):
         store, today, ink = self.win.store, dt.date.today(), t["side_ink"]
         p.setPen(QColor(ink))
         p.setFont(font(12, 700))
-        p.drawText(QRect(0, 0, w, px(22)), Qt.AlignLeft | Qt.AlignVCenter, "작은 루틴")
+        p.drawText(QRect(0, 0, w, px(22)), Qt.AlignLeft | Qt.AlignVCenter, "루틴")
+        self.plus = QRect(w - px(22), 0, px(22), px(22))  # 바로 추가
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(t["accent"]))
+        p.drawRoundedRect(QRectF(self.plus).adjusted(px(2), px(2), -px(2), -px(2)), px(4), px(4))
+        draw_icon(p, "plus", self.plus, theme.ink_on(t["accent"]), px(13), 2)
         self.rows, y, line = [], px(24), px(30)
         habits = store.habits(today)
         if not habits:
             p.setFont(font(11))
             p.setPen(QColor(t["sub"]))
-            p.drawText(QRect(0, y, w, px(40)), Qt.AlignLeft | Qt.TextWordWrap, "V → 작은 루틴 고치기에서\n물 마시기 같은 걸 넣어보세요")
+            p.drawText(QRect(0, y, w, px(40)), Qt.AlignLeft | Qt.TextWordWrap, "+를 눌러 물 마시기 같은\n루틴을 넣어보세요")
             return
         for h in habits:
             if y + line > self.height():
@@ -341,10 +351,16 @@ class Habits(QWidget):
     def at(self, pos):
         return next((h for r, h in self.rows if r.contains(pos)), None)
 
+    def on_plus(self, pos):
+        return getattr(self, "plus", QRect()).contains(pos) or (not self.rows and QRect(0, px(24), self.width(), px(40)).contains(pos))
+
     def mouseMoveEvent(self, e):
-        self.setCursor(Qt.PointingHandCursor if self.at(e.position().toPoint()) else Qt.ArrowCursor)
+        pos = e.position().toPoint()
+        self.setCursor(Qt.PointingHandCursor if self.at(pos) or self.on_plus(pos) else Qt.ArrowCursor)
 
     def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.on_plus(e.position().toPoint()):
+            return self.win.add_habit()
         h = self.at(e.position().toPoint())
         if not h or e.button() != Qt.LeftButton:
             return
@@ -374,7 +390,11 @@ class Habits(QWidget):
                 m.addAction("하나 빼기", lambda: store.set_tick(h, today, max(0, store.tick(h, today) - 1)))
             m.addAction("오늘 것 비우기", lambda: store.set_tick(h, today, 0))
             m.addSeparator()
-        m.addAction("작은 루틴 고치기…", self.win.edit_habits)
+            m.addAction("고치기", lambda: self.win.add_habit(h))
+            m.addAction("지우기", lambda: store.remove(h["id"]))
+            m.addSeparator()
+        m.addAction("추가", self.win.add_habit)
+        m.addAction("이번 주 보기·전체 관리", self.win.edit_habits)
         m.exec(e.globalPos())
 
 
@@ -385,15 +405,20 @@ class Side(QWidget):
         self.picture = Picture(win, "covers", "cover", "우클릭해서 그림 넣기\n(세로·정사각)")
         self.date = Mover(win)
         self.date.paintEvent = self.paint_date
+        self.date.mouseDoubleClickEvent = lambda e: e.button() == Qt.LeftButton and QTimer.singleShot(0, lambda: win.set_mini(True))
         self.now = NowCard(win)
         self.pomo = PomoCard(win)
         self.habits = Habits(win)
         box = QVBoxLayout(self)
         box.setSpacing(0)
-        for w, k in ((self.picture, 0), (self.date, 0), (self.now, 0), (self.pomo, 0), (self.habits, 1)):
+        for w, k in ((self.picture, 0), (self.date, 0), (self.now, 0), (self.pomo, 0)):
             box.addWidget(w, k)
-            if w is not self.habits:
-                box.addSpacing(px(8))
+            box.addSpacing(px(8))
+        self.divider = QWidget()  # 뽀모도로와 루틴 사이를 나눈다
+        box.addSpacing(px(6))
+        box.addWidget(self.divider)
+        box.addSpacing(px(12))
+        box.addWidget(self.habits, 1)
 
     def fit(self):
         m = px(14)
@@ -405,6 +430,8 @@ class Side(QWidget):
         self.pomo.fit()
         self.pomo.setVisible(self.win.store.get("pomo_on", True))
         self.habits.setMinimumHeight(px(60))
+        self.divider.setFixedHeight(1)
+        self.divider.setStyleSheet(f"background: {self.win.t['line']};")
 
     def resizeEvent(self, _):
         self.fit()
@@ -433,9 +460,21 @@ class Handle(QWidget):
 
     def paintEvent(self, _):
         p, t = QPainter(self), self.win.t
-        p.fillRect(QRect(0, 0, 1, self.height()), QColor(t["line"]))
+        p.setRenderHint(QPainter.Antialiasing)
         if self.underMouse() or self.from_ is not None:
-            p.fillRect(QRect(0, 0, px(3), self.height()), QColor(t["accent"]))
+            # 캘린더의 그림 높이 손잡이와 같은 모양을 세로로 세운 것
+            r = QRectF(self.width() / 2 - 7, self.height() / 2 - 48, 14, 96)
+            p.setPen(QPen(QColor("#35313a"), 1.6))
+            p.setBrush(QColor(t["strong"]))
+            p.drawRoundedRect(r, 7, 7)
+            for dx in (-2, 2):
+                p.drawLine(QPointF(r.center().x() + dx, r.center().y() - 12), QPointF(r.center().x() + dx, r.center().y() + 12))
+
+    def enterEvent(self, _):
+        self.update()
+
+    def leaveEvent(self, _):
+        self.update()
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -447,6 +486,8 @@ class Handle(QWidget):
             w = max(px(200), min(round(w0 + e.globalPosition().x() - x0), self.win.bw - px(420)))
             self.win.side.setFixedWidth(w)
             self.win.side.fit()
+            self.win.layout().activate()
+            self.win.place_grip()
 
     def mouseReleaseEvent(self, e):
         if self.from_ is not None:
@@ -513,6 +554,8 @@ class Main(QWidget):
         box.setSpacing(px(6))
         self.head = Mover(win)
         self.head.paintEvent = self.paint_head
+        self.head.mouseDoubleClickEvent = lambda e: e.button() == Qt.LeftButton and QTimer.singleShot(0, lambda: win.set_mini(True))
+        self.head.setToolTip("더블클릭하면 미니모드")
         row = QHBoxLayout(self.head)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(px(2))
@@ -528,6 +571,12 @@ class Main(QWidget):
             row.addWidget(b)
         row.addSpacing(px(6))
         row.addWidget(self.vee)
+        # 띄워 둘 때만: 내리기, 닫기(트레이로 숨김)
+        self.low = IconButton(win, "minus", "내리기", win.minimize)
+        self.shut = IconButton(win, "x", "닫기 (트레이에서 다시 열 수 있어요)", win.hide)
+        row.addSpacing(px(4))
+        row.addWidget(self.low)
+        row.addWidget(self.shut)
         self.week = WeekView(win)
         self.chips = QWidget()
         self.chip_row = QHBoxLayout(self.chips)
@@ -542,8 +591,10 @@ class Main(QWidget):
         self.layout().setContentsMargins(m, px(10), m, px(10))
         self.head.setFixedHeight(px(34))
         self.vee.setFixedSize(px(38), px(32))
-        for b in (self.prev, self.next):
+        for b in (self.prev, self.next, self.low, self.shut):
             b.fit()
+        for b in (self.low, self.shut):
+            b.setVisible(not self.win.desk)
         t = self.win.t
         self.setStyleSheet(
             f"QPushButton#flat {{ background: {t['soft']}; color: {t['on_soft']}; border: 0; padding: {px(4)}px {px(10)}px; font-size: {px(12)}px; }}"
@@ -632,10 +683,17 @@ class Window(QWidget):
         self.box = QHBoxLayout(self)
         self.box.setContentsMargins(1, 1, 1, 1)
         self.box.setSpacing(0)
-        self.side, self.handle, self.main = Side(self), Handle(self), Main(self)
+        self.side, self.main = Side(self), Main(self)
+        self.line = QWidget()
         self.box.addWidget(self.side)
-        self.box.addWidget(self.handle)
+        self.box.addWidget(self.line)
         self.box.addWidget(self.main, 1)
+        from .mini import MiniView
+        self.mini_view = MiniView(self)
+        self.mini_view.hide()
+        self.box.addWidget(self.mini_view, 1)
+        self.handle = Handle(self)
+        self.handle.setParent(self)  # 경계선 위에 떠 있는 손잡이
         self.stickers = Stickers(self)
         self.grip = Grip(self)
         store.on_change = self.changed
@@ -646,6 +704,8 @@ class Window(QWidget):
         self.keeper = QTimer(self, interval=150, timeout=self.keep_place)
         self.redraw_soon = QTimer(self, singleShot=True, interval=30, timeout=self.reload)
         self.day = dt.date.today()
+        self.mini = bool(store.get("mini", False))
+        self.show_parts()
         self.apply_look()
         self.bring_place()
         self.ready = True
@@ -720,7 +780,9 @@ class Window(QWidget):
             f"QMenu::separator {{ height: 1px; background: {p['line']}; margin: 4px 0; }}"
             "QToolTip { color: #35313A; background: #FFFFFF; border: 1px solid #C9C5CD; padding: 3px; }")
         self.side.setFixedWidth(px(self.store.get("side_width", 270)))
-        self.handle.setFixedWidth(px(4))
+        self.handle.setFixedWidth(18)
+        self.line.setFixedWidth(1)
+        self.line.setStyleSheet(f"background: {t['line']};")
         self.side.fit()
         self.main.fit()
         self.lay_out()
@@ -733,21 +795,70 @@ class Window(QWidget):
 
     def lay_out(self):
         self.fit_pad()
-        self.side.fit()
-        self.setMinimumSize(px(700) + 2 * self.pad, px(460) + 2 * self.pad)
+        if self.mini:
+            from .mini import WIDTH
+            self.mini_view.fit()
+            self.setFixedSize(px(WIDTH) + 2 * self.pad, self.mini_view.height_for() + 2 * self.pad)
+        else:
+            self.side.fit()
+            self.setMinimumSize(px(700) + 2 * self.pad, px(460) + 2 * self.pad)
+            self.setMaximumSize(16777215, 16777215)
         self.stickers.arrange()
         self.place_grip()
         self.update()
 
+    def show_parts(self):
+        for w in (self.side, self.line, self.main, self.handle, self.grip):
+            w.setVisible(not self.mini)
+        self.mini_view.setVisible(self.mini)
+
+    def set_mini(self, on):
+        """미니모드: 지금·다음(과 뽀모도로)만 작게. 더블클릭으로 오가고, 자리는 따로 기억한다."""
+        if on == self.mini:
+            return
+        self.save_place()
+        self.ready = False
+        self.stickers.select(None)
+        self.mini = on
+        self.store.set("mini", on)
+        self.setMinimumSize(1, 1)
+        self.setMaximumSize(16777215, 16777215)
+        self.show_parts()
+        if on:
+            self.side.pomo.slides.items = self.store.get("pomo_covers") or []
+        self.lay_out()
+        self.bring_place()
+        self.reload()
+        self.ready = True
+        if self.menu and self.menu.isVisible():
+            self.menu.close()
+        if self.settings and self.settings.isVisible():
+            self.settings.later()
+
+    def set_mini_pomo(self, on):
+        self.store.set("mini_pomo", on)
+        if self.mini:
+            was = self.body()
+            self.setMinimumSize(1, 1)
+            self.setMaximumSize(16777215, 16777215)
+            self.lay_out()
+            self.set_body(QRect(was.topLeft(), self.body().size()))
+
     def place_grip(self):
+        if self.mini:
+            return
+        x = self.side.geometry().right() + 1
+        self.handle.setGeometry(x - 9, self.pad + 1, 18, self.bh - 2)
+        self.handle.raise_()
         n = px(16)
         self.grip.setGeometry(self.width() - self.pad - n - 1, self.height() - self.pad - n - 1, n, n)
         self.grip.raise_()
 
     def resizeEvent(self, _):
         self.place_grip()
+        QTimer.singleShot(0, self.place_grip)  # 레이아웃이 자리 잡은 뒤에 한 번 더
         self.stickers.arrange()
-        if self.ready:
+        if self.ready and not self.mini:
             self.store.set("size", [self.bw / SCALE[0], self.bh / SCALE[0]])
             self.saver.start()
 
@@ -770,6 +881,9 @@ class Window(QWidget):
         self.redraw_soon.start()
 
     def reload(self):
+        if self.mini:
+            self.mini_view.body.update()
+            self.mini_view.band.update()
         self.main.fill_chips()
         for w in (self.main.week, self.main.head, self.side.now, self.side.habits, self.side.date, self.side.pomo.text):
             w.update()
@@ -878,6 +992,11 @@ class Window(QWidget):
             self.settings = Settings(self)
         self.settings.open_at(tab)
 
+    def add_habit(self, habit=None):
+        from .dialogs import QuickHabit
+        QuickHabit(self, habit).exec()
+        self.reload()
+
     def edit_habits(self):
         from .dialogs import HabitEditor
         HabitEditor(self).exec()
@@ -895,6 +1014,11 @@ class Window(QWidget):
     def set_mode(self, mode):
         self.store.set("mode", mode)
         self.place_mode()
+        self.main.fit()
+
+    def minimize(self):
+        """작업 표시줄에 안 나오는 창은 내려놓을 곳이 없어서 트레이로 숨긴다."""
+        self.showMinimized() if self.on_taskbar() else self.hide()
 
     def set_top(self, on):
         self.store.set("on_top", on)
@@ -928,8 +1052,13 @@ class Window(QWidget):
 
     # ── 자리 ──
     def bring_place(self):
-        spot, size = self.store.get("place"), self.store.get("size") or SIZE
+        spot, size = self.store.get("place_mini" if self.mini else "place"), self.store.get("size") or SIZE
         w, h = px(size[0]), px(size[1])
+        if self.mini:
+            w, h = self.bw, self.bh
+            if not spot:  # 처음 미니모드: 큰 창의 오른쪽 위에
+                g = self.store.get("place") or [0, 0]
+                spot = [g[0] + px(size[0]) - w, g[1]]
         if spot:
             r = QRect(spot[0], spot[1], w, h)
         else:
@@ -942,7 +1071,7 @@ class Window(QWidget):
         self.set_body(r)
 
     def save_place(self):
-        self.store.set("place", [self.x() + self.pad, self.y() + self.pad])
+        self.store.set("place_mini" if self.mini else "place", [self.x() + self.pad, self.y() + self.pad])
 
     def set_scale(self, percent):
         if percent == self.store.get("scale", 100):

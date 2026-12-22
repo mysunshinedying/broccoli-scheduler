@@ -150,7 +150,16 @@ class BlockEditor(QDialog):
         srow.addWidget(QLabel("기간 (학기·방학만 할 때)", objectName="sub"))
         srow.addStretch(1)
         box.addWidget(self.span)
-        self.push = QCheckBox("밀 수 있음 (다른 일정이 끼면 묻지 않고 뒤로 밀기)", checked=bool(item and item.get("push")))
+        self.push = QWidget()
+        row = QHBoxLayout(self.push)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(QLabel("다른 일정이 끼면"))
+        self.overlap = QComboBox()
+        for key, text in (("ask", "물어보기"), ("push", "묻지 않고 뒤로 밀기"), ("cover", "묻지 않고 덮어쓰기")):
+            self.overlap.addItem(text, key)
+        now = (item.get("overlap") or ("push" if item.get("push") else "ask")) if item else "ask"
+        self.overlap.setCurrentIndex(max(0, self.overlap.findData(now)))
+        row.addWidget(self.overlap, 1)
         box.addWidget(self.push)
         self.kinds.idToggled.connect(lambda *_: self.show_kind())
         self.show_kind()
@@ -209,7 +218,7 @@ class BlockEditor(QDialog):
                 rep = {"kind": "week", "days": days, "every": 2 if k == 2 else 1, "anchor": self.day.isoformat()}
             else:
                 rep = {"kind": "days", "n": self.n.value(), "anchor": self.day.isoformat()}
-            data = {"title": title, "cat": cat, "start": s, "end": e, "rep": rep, "push": self.push.isChecked(),
+            data = {"title": title, "cat": cat, "start": s, "end": e, "rep": rep, "overlap": self.overlap.currentData(), "push": self.overlap.currentData() == "push",
                     "from": self.date_from.date().toString("yyyy-MM-dd") if self.use_from.isChecked() else "",
                     "to": self.date_to.date().toString("yyyy-MM-dd") if self.use_to.isChecked() else ""}
             keep = self.item["id"] if self.item and self.item.get("kind") == "block" else None
@@ -246,9 +255,9 @@ class AskOverlap(QDialog):
         box.setContentsMargins(22, 18, 22, 16)
         box.setSpacing(12)
         box.addWidget(QLabel(f"{', '.join(names)}와(과) 겹쳐요. 어떻게 할까요?", objectName="title", wordWrap=True))
-        box.addWidget(QLabel("이번 한 번만 바뀌어요. 주간 루틴은 그대로예요.", objectName="sub"))
+        box.addWidget(QLabel("이번 한 번만 바뀌어요. 주간 루틴은 그대로예요.\n덮어쓰기: 겹친 시간만 비우고, 다른 일정은 밀지 않아요.", objectName="sub"))
         row = QHBoxLayout()
-        for key, text in (("push", "뒤로 밀기"), ("skip", "오늘은 빼기"), ("keep", "겹쳐 두기")):
+        for key, text in (("push", "뒤로 밀기"), ("cover", "덮어쓰기"), ("skip", "오늘은 빼기"), ("keep", "겹쳐 두기")):
             b = button(text, lambda key=key: self.pick(key), "main" if key == base else "")
             row.addWidget(b)
         box.addLayout(row)
@@ -293,8 +302,9 @@ class RoutineList(QDialog):
             extra = [cats.get(b.get("cat"), "")]
             if b.get("from") or b.get("to"):
                 extra.append(f"{b.get('from') or '처음'}~{b.get('to') or '계속'}")
-            if b.get("push"):
-                extra.append("밀 수 있음")
+            how = b.get("overlap") or ("push" if b.get("push") else "ask")
+            if how != "ask":
+                extra.append("끼면 밀기" if how == "push" else "끼면 덮어쓰기")
             item = QListWidgetItem(text + "   · " + " · ".join(x for x in extra if x))
             item.setData(Qt.UserRole, b["id"])
             self.list.addItem(item)
@@ -319,12 +329,12 @@ class HabitEditor(QDialog):
         super().__init__()
         on_top(self, win)
         self.win, self.store = win, win.store
-        self.setWindowTitle("작은 루틴")
+        self.setWindowTitle("루틴")
         self.setStyleSheet(win.plain_css())
         box = QVBoxLayout(self)
         box.setContentsMargins(20, 16, 20, 16)
         box.setSpacing(10)
-        box.addWidget(QLabel("작은 루틴", objectName="title"))
+        box.addWidget(QLabel("루틴", objectName="title"))
         self.list = QListWidget()
         self.list.currentRowChanged.connect(self.load)
         box.addWidget(self.list)
@@ -455,4 +465,85 @@ class HabitEditor(QDialog):
                     mark, color = ("●", t["icon"]) if self.store.done(h, v) else (("◐", t["icon"]) if v else ("○", t["sub"]))
                 cells += f"<td align=center style='color:{color};padding:2px 8px'>{mark}</td>"
             rows += f"<tr><td style='padding:2px 10px 2px 0'>{h.get('icon', '')} {h['title']}</td>{cells}</tr>"
-        self.table.setText(f"<table><tr><td></td>{head}</tr>{rows}</table>" if rows else "아직 작은 루틴이 없어요.")
+        self.table.setText(f"<table><tr><td></td>{head}</tr>{rows}</table>" if rows else "아직 루틴이 없어요.")
+
+
+class QuickHabit(QDialog):
+    """루틴 바로 넣기·고치기. 이름 적고 엔터면 끝."""
+    BASE = {"count": (8, "잔"), "check": (1, ""), "number": (1000, "보")}
+
+    def __init__(self, win, habit=None):
+        super().__init__(win)
+        on_top(self, win)
+        self.win, self.store, self.habit = win, win.store, habit
+        self.setWindowTitle("루틴 고치기" if habit else "루틴 추가")
+        self.setStyleSheet(win.plain_css() + f"QPushButton#kind:checked {{ background: {win.t['soft']}; border: 2px solid {win.t['strong']}; }}")
+        box = QVBoxLayout(self)
+        box.setContentsMargins(20, 16, 20, 16)
+        box.setSpacing(10)
+        self.title = QLineEdit(habit["title"] if habit else "")
+        self.title.setPlaceholderText("예: 물 마시기, 영양제, 걷기")
+        self.title.returnPressed.connect(self.save)
+        box.addWidget(self.title)
+        row = QHBoxLayout()
+        self.kinds = QButtonGroup(self)
+        now = habit.get("how", "count") if habit else "count"
+        for k, text in (("count", "횟수 (몇 번)"), ("check", "한 번 체크"), ("number", "숫자 목표")):
+            b = QPushButton(text, objectName="kind", checkable=True, checked=k == now)
+            b.setAutoDefault(False)
+            b.setProperty("how", k)
+            self.kinds.addButton(b)
+            row.addWidget(b)
+        self.kinds.buttonClicked.connect(lambda b: self.show_kind(b.property("how"), True))
+        box.addLayout(row)
+        row = QHBoxLayout()
+        self.goal_label = QLabel("목표")
+        self.goal = QSpinBox(minimum=1, maximum=1_000_000, value=habit.get("goal", 8) if habit else 8)
+        self.unit = QLineEdit(habit.get("unit", "") if habit else "잔")
+        self.unit.setPlaceholderText("잔, 보, 쪽 …")
+        self.unit.setMaximumWidth(90)
+        for w in (self.goal_label, self.goal, self.unit):
+            row.addWidget(w)
+        row.addStretch(1)
+        box.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("요일"))
+        days = habit.get("days", list(range(7))) if habit else list(range(7))
+        self.days = [QCheckBox(WEEK[d], checked=d in days) for d in range(7)]
+        for c in self.days:
+            row.addWidget(c)
+        row.addStretch(1)
+        box.addLayout(row)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(button("취소", self.reject))
+        ok = button("저장" if habit else "추가", self.save, "main")
+        ok.setDefault(True)
+        row.addWidget(ok)
+        box.addLayout(row)
+        self.show_kind(now, False)
+        self.setMinimumWidth(380)
+        hand(self)
+
+    def show_kind(self, how, reset):
+        self.how = how
+        for w in (self.goal_label, self.goal, self.unit):
+            w.setVisible(how != "check")
+        if reset:
+            goal, unit = self.BASE[how]
+            self.goal.setValue(goal)
+            self.unit.setText(unit)
+
+    def save(self):
+        title = " ".join(self.title.text().split())
+        if not title:
+            return self.title.setFocus()
+        h = self.habit or {}
+        data = dict(h, title=title, how=self.how, goal=1 if self.how == "check" else self.goal.value(),
+                    unit="" if self.how == "check" else self.unit.text().strip(),
+                    days=[d for d, c in enumerate(self.days) if c.isChecked()] or list(range(7)),
+                    order=h.get("order", len(self.store.habits())))
+        data.pop("id", None)
+        data.pop("kind", None)
+        self.store.put("habit", data, h.get("id"))
+        self.accept()
