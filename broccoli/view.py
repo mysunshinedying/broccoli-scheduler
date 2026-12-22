@@ -273,13 +273,13 @@ class Habits(QWidget):
             p.drawLine(r.bottomLeft(), r.bottomRight())
             x = 0
             if h.get("how") == "check":
-                box = QRectF(0, r.center().y() - px(8), px(16), px(16))
-                p.setPen(QPen(QColor(t["icon"]), px(1.6)))
+                box = QRectF(px(1), r.center().y() - px(6), px(12), px(12))  # 글자 높이에 맞춘 작은 네모
+                p.setPen(QPen(QColor(t["icon"]), px(1.2)))
                 p.setBrush(QColor(t["icon"]) if done else Qt.NoBrush)
-                p.drawRoundedRect(box, px(3), px(3))
+                p.drawRoundedRect(box, px(2.5), px(2.5))
                 if done:
-                    draw_icon(p, "check", box.toRect(), "#FFFFFF", px(13), 2)
-                x = px(24)
+                    draw_icon(p, "check", box.adjusted(-px(1), -px(1), px(1), px(1)).toRect(), "#FFFFFF", px(11), 1.8)
+                x = px(19)
             p.setPen(QColor(ink if not done or h.get("how") != "check" else t["sub"]))
             p.setFont(font(13))
             title = f"{h.get('icon', '')} {h['title']}".strip()
@@ -917,8 +917,6 @@ class Window(QWidget):
 
     def edit_block(self, blk, day):
         from .dialogs import BlockEditor
-        if blk["source"] == "cal":
-            return
         item = self.store.one(blk["block"] if blk["source"] == "routine" else blk["id"])
         if item:
             dialog = BlockEditor(self, item, day)
@@ -979,6 +977,15 @@ class Window(QWidget):
         from .dialogs import QuickHabit
         QuickHabit(self, habit).exec()
         self.reload()
+
+    def import_calendar(self):
+        """그때그때 가져오기: 먼저 캘린더 일정을 새로 받고, 받은 뒤에 고르는 창을 연다."""
+        from .dialogs import CalImport
+        link = self.actions_.get("link")
+        if link and link().client:
+            link().fetch_calendar(lambda ok: CalImport(self).exec())
+        else:
+            CalImport(self).exec()
 
     def edit_habits(self):
         from .dialogs import HabitEditor

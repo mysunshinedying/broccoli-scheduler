@@ -206,6 +206,10 @@ class BlockEditor(QDialog):
         k = self.kinds.checkedId()
         if k == 0:
             data = {"date": self.day.isoformat(), "title": title, "cat": cat, "start": s, "end": e}
+            if self.item and self.item.get("from_cal"):  # 캘린더에서 가져온 블록: 분류를 안 고르면 캘린더 색을 그대로
+                data["from_cal"] = self.item["from_cal"]
+                if cat is None:
+                    data["calcat"] = self.item.get("calcat")
             keep = self.item["id"] if self.item and self.item.get("kind") == "once" else None
             if self.item and self.item.get("kind") == "block":
                 self.store.change_day(self.day, self.item["id"], "skip")  # 루틴을 이날만으로 바꾸면 이날만 남긴다
@@ -546,4 +550,76 @@ class QuickHabit(QDialog):
         data.pop("id", None)
         data.pop("kind", None)
         self.store.put("habit", data, h.get("id"))
+        self.accept()
+
+
+class CalImport(QDialog):
+    """토마토 캘린더에서 시간이 있는 일정을 골라서 가져온다. 가져온 것은 그날 블록이 되고 다시 가져오지 않는다."""
+
+    def __init__(self, win):
+        super().__init__()
+        on_top(self, win)
+        self.win, self.store = win, win.store
+        self.setWindowTitle("캘린더에서 가져오기")
+        self.setStyleSheet(win.plain_css())
+        box = QVBoxLayout(self)
+        box.setContentsMargins(22, 18, 22, 16)
+        box.setSpacing(10)
+        box.addWidget(QLabel("캘린더에서 가져오기", objectName="title"))
+        self.note = QLabel("", objectName="sub", wordWrap=True)
+        box.addWidget(self.note)
+        row = QHBoxLayout()
+        self.ranges = QButtonGroup(self)
+        for i, text in enumerate(("이번 주", "다음 주", "앞으로 4주")):
+            b = QPushButton(text, objectName="kind", checkable=True, checked=i == 0)
+            b.setAutoDefault(False)
+            self.ranges.addButton(b, i)
+            row.addWidget(b)
+        self.ranges.idClicked.connect(lambda _: self.fill())
+        row.addStretch(1)
+        box.addLayout(row)
+        self.list = QListWidget()
+        self.list.setMinimumHeight(260)
+        box.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("가져온 일정은 브로콜리 블록이 돼요. 여기서 고치거나 지워도 다시 가져오지 않아요.", objectName="sub", wordWrap=True), 1)
+        row.addWidget(button("취소", self.reject))
+        self.go = button("가져오기", self.take, "main")
+        row.addWidget(self.go)
+        box.addLayout(row)
+        self.setMinimumWidth(520)
+        self.setStyleSheet(self.styleSheet() + f"QPushButton#kind:checked {{ background: {win.t['soft']}; border: 2px solid {win.t['strong']}; }}")
+        self.fill()
+        hand(self)
+
+    def span(self):
+        today = dt.date.today()
+        monday = today - dt.timedelta(today.weekday())
+        return [(today, monday + dt.timedelta(6)), (monday + dt.timedelta(7), monday + dt.timedelta(13)),
+                (today, today + dt.timedelta(27))][self.ranges.checkedId()]
+
+    def fill(self, status=""):
+        first, last = self.span()
+        self.events = self.store.calendar_events(first, last)
+        names = list(self.store.get("cal_names", ["마감", "일정", "약속", "취미", "기념일", "기타"]))
+        self.list.clear()
+        for e in self.events:
+            d = dt.date.fromisoformat(e["date"])
+            cat = names[e["calcat"]] if 0 <= e["calcat"] < len(names) else "미분류"
+            item = QListWidgetItem(f"{d.month}/{d.day}({WEEK[d.weekday()]})  {hm(e['start'])}  {e['title']}   · {cat}" +
+                                   ("   (가져옴)" if e["seen"] else ""))
+            if e["seen"]:
+                item.setFlags(Qt.NoItemFlags)
+            else:
+                item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+                item.setCheckState(Qt.Checked)
+            self.list.addItem(item)
+        new = sum(1 for e in self.events if not e["seen"])
+        self.note.setText(status or (f"시간이 있는 일정 {len(self.events)}개 중 새로 가져올 수 있는 것 {new}개. 빼고 싶은 건 체크를 끄세요."
+                                     if self.events else "이 기간에는 가져올 일정이 없어요."))
+        self.go.setEnabled(new > 0)
+
+    def take(self):
+        picked = [e for i, e in enumerate(self.events) if not e["seen"] and self.list.item(i).checkState() == Qt.Checked]
+        self.store.import_calendar(picked)
         self.accept()
