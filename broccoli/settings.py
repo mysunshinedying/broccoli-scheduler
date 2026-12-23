@@ -242,6 +242,11 @@ class Settings(QDialog):
         box.addWidget(Switch(self.c, "왼쪽 그림 자동 넘기기", w.side.picture.slides.auto, w.side.picture.slides.set_auto))
         box.addWidget(Switch(self.c, "뽀모도로 그림 자동 넘기기", w.side.pomo.slides.auto,
                              lambda on: (w.side.pomo.slides.set_auto(on), w.mini_view.band.slides.set_auto(on))))
+        self.head(box, "일코 모드")
+        box.addWidget(QLabel("그림·스티커를 숨기고 업무용으로 바꿔요. 색은 그대로예요. 트레이 이름은 “업무 일정”이 돼요.", objectName="sub", wordWrap=True))
+        self.switch(box, "office", "일코 모드 켜기", False, lambda on: w.apply_look())
+        self.switch(box, "office_icon", "아이콘도 업무용으로", True, lambda on: w.apply_look())
+        self.switch(box, "office_titles", "블록 제목 가리기", False, lambda on: w.apply_look(), "마우스를 올린 블록만 보여요")
         self.head(box, "앱 아이콘")
         row = [push("내 그림으로", self.pick_icon)]
         if ownicon.path(s.folder).exists():

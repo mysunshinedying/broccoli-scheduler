@@ -135,7 +135,7 @@ class PomoFace:
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.setRenderHint(QPainter.TextAntialiasing)
         r = QRectF(self.rect())
-        if self.slides.items:
+        if self.slides.items and not self.win.office:  # 일코 모드에서는 그림 없이
             self.slides.paint(p, r, False)
             shade = QLinearGradient(0, 0, r.width(), 0)  # 아주 옅게만
             shade.setColorAt(0, QColor(0, 0, 0, 60))
@@ -143,13 +143,13 @@ class PomoFace:
             shade.setColorAt(1, QColor(0, 0, 0, 0))
             p.fillRect(r, shade)
         else:
-            p.fillRect(r, QColor("#3A4334" if not t["dark"] else "#2E2E33"))
-            if self.big:
+            p.fillRect(r, QColor("#2E2E33" if t["dark"] else "#3A4334"))
+            if self.big and not self.win.office:
                 p.setPen(QColor(255, 255, 255, 110))
                 p.setFont(font(9))
                 p.drawText(r.adjusted(0, px(5), -px(8), 0), Qt.AlignRight | Qt.AlignTop, "우클릭해서 배경 그림 넣기")
         now, _ = self.win.store.now_next()
-        label = self.pomo.label() + (f" · {now['title']}" if now and self.pomo.phase == "focus" else "")
+        label = self.pomo.label() + (f" · {self.win.title_of(now)}" if now and self.pomo.phase == "focus" else "")
         buttons = sum(b.width() + px(5) for b in (self.go, self.skip, self.stop) if b.isVisible())
         w = int(r.width()) - px(24) - buttons
         size = 26 if self.big else 24
@@ -256,7 +256,7 @@ class MiniView(QWidget):
             p.drawText(QRect(0, px(21), w - pad, px(22)), Qt.AlignRight | Qt.AlignVCenter, right)
             p.setPen(QColor(t["ink"]))
             p.setFont(font(15, 700))
-            title = p.fontMetrics().elidedText(now["title"], Qt.ElideRight, w - 2 * pad - room - px(18))
+            title = p.fontMetrics().elidedText(self.win.title_of(now), Qt.ElideRight, w - 2 * pad - room - px(18))
             p.drawText(QRect(pad + px(10), px(21), w, px(22)), Qt.AlignLeft | Qt.AlignVCenter, title)
             part = (minute - now["start"]) / max(1, now["end"] - now["start"])
             p.fillRect(QRectF(pad, px(46), w - 2 * pad, px(3)), QColor(t["line"]))
@@ -270,7 +270,7 @@ class MiniView(QWidget):
         p.setFont(font(11))
         p.setPen(QColor(t["on_soft"]))
         if nxt:
-            text = f"다음  {hm(nxt['start'])} {nxt['title']}"
+            text = f"다음  {hm(nxt['start'])} {self.win.title_of(nxt)}"
             if not now:
                 gap = nxt["start"] - minute
                 text += f" ({gap // 60}시간 뒤)" if gap >= 60 else f" ({gap}분 뒤)"

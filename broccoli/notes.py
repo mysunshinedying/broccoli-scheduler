@@ -241,7 +241,7 @@ class Card(QWidget):
         p.setFont(font(11))
         p.setPen(QColor(th["sub"]))
         p.drawText(QRect(x, y, w - x - px(14), px(16)), Qt.AlignLeft | Qt.AlignVCenter, self.small)
-        p.drawText(QRect(x, y, w - x - px(14), px(16)), Qt.AlignRight | Qt.AlignVCenter, "브로콜리 스케줄러")
+        p.drawText(QRect(x, y, w - x - px(14), px(16)), Qt.AlignRight | Qt.AlignVCenter, self.win.name())
         p.setPen(QColor(th["ink"]))
         p.setFont(font(16, 700))
         p.drawText(QRect(x, y + px(18), w - x - px(14), px(24)), Qt.AlignLeft | Qt.AlignVCenter,
