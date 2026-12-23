@@ -117,6 +117,7 @@ def main():
     menu.addAction("열기", win.come)
     menu.addAction("숨기기", win.hide)
     menu.addAction("미니모드 / 원래 크기", lambda: (win.set_mini(not win.mini), win.come()))
+    menu.addAction("일코 모드", win.toggle_office)
     menu.addSeparator()
     pomo_item = menu.addAction("뽀모도로 시작", win.pomo.toggle)
     menu.addAction("설정", win.open_settings)
@@ -127,13 +128,13 @@ def main():
     def pomo_changed():
         p = win.pomo
         pomo_item.setText("뽀모도로 시작" if p.phase == "idle" else f"뽀모도로 {'다시 시작' if p.paused else '일시정지'} ({p.text()})")
-        tray.setToolTip(win.name() if p.phase == "idle" else f"브로콜리 스케줄러 · {p.label()} {p.text()}")
+        tray.setToolTip(win.name() if p.phase == "idle" else f"{win.name()} · {p.label()} {p.text()}")
 
     def pomo_finished(what):
         if store.get("pomo_sound", True):
             beep()
         if store.get("pomo_note", True):
-            tray.showMessage("브로콜리 스케줄러 뽀모도로", what, tray.icon(), 8000)
+            tray.showMessage(f"{win.name()} 뽀모도로", what, tray.icon(), 8000)
 
     win.pomo.changed.connect(pomo_changed)
     win.pomo.finished.connect(pomo_finished)

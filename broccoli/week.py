@@ -151,7 +151,15 @@ class WeekView(QWidget):
         p.setFont(font(11, 700))
         fm = p.fontMetrics()
         title = blk["title"] + ("  · 캘린더" if cal and r.width() > px(120) else "")
-        p.drawText(inner, Qt.AlignLeft | Qt.AlignTop, fm.elidedText(title, Qt.ElideRight, int(inner.width())))
+        hovered = blk is self.over or (self.over and self.over.get("id") == blk.get("id"))
+        if self.win.hide_titles and not hovered:  # 일코 모드 "블록 제목 가리기": 마우스를 올린 블록만 보인다
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.mix(ink, fill.name(), .7)))
+            wide = min(inner.width(), px(30) + len(blk["title"]) * px(6))
+            p.drawRoundedRect(QRectF(inner.x(), inner.y() + (fm.height() - px(7)) / 2, wide, px(7)), px(3.5), px(3.5))
+            p.setPen(QColor(ink))
+        else:
+            p.drawText(inner, Qt.AlignLeft | Qt.AlignTop, fm.elidedText(title, Qt.ElideRight, int(inner.width())))
         if inner.height() > fm.height() + px(10):
             p.setFont(font(9))
             p.setPen(QColor(theme.mix(ink, fill.name(), .3)))

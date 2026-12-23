@@ -205,10 +205,10 @@ class NowCard(QWidget):
         p.setPen(QColor(t["on_soft"]))
         p.setFont(font(15, 700))
         p.drawText(r.adjusted(pad, px(20), -pad, 0), Qt.AlignLeft | Qt.AlignTop,
-                   p.fontMetrics().elidedText(now["title"] if now else "비어 있는 시간", Qt.ElideRight, int(r.width() - 2 * pad)))
+                   p.fontMetrics().elidedText(self.win.title_of(now) if now else "비어 있는 시간", Qt.ElideRight, int(r.width() - 2 * pad)))
         p.setFont(font(11))
         p.setPen(QColor(t["sub"]))
-        text = f"다음 {nxt['start'] // 60:02d}:{nxt['start'] % 60:02d} {nxt['title']}" if nxt else "오늘 남은 블록 없음"
+        text = f"다음 {nxt['start'] // 60:02d}:{nxt['start'] % 60:02d} {self.win.title_of(nxt)}" if nxt else "오늘 남은 블록 없음"
         p.drawText(r.adjusted(pad, 0, -pad, -px(7)), Qt.AlignLeft | Qt.AlignBottom, p.fontMetrics().elidedText(text, Qt.ElideRight, int(r.width() - 2 * pad)))
 
 
@@ -410,7 +410,7 @@ class Side(QWidget):
             others += self.pomo.height() + px(8)
         room = self.height() - 2 * m - others
         self.picture.setFixedHeight(max(0, min(round(w * self.win.store.get("cover_ratio", 1.25)), room)))
-        self.picture.setVisible(room >= px(60))
+        self.picture.setVisible(room >= px(60) and not self.win.office)
         self.habits.setMinimumHeight(px(60))
         self.divider.setFixedHeight(1)
         self.divider.setStyleSheet(f"background: {self.win.t['line']};")
@@ -428,13 +428,11 @@ class Side(QWidget):
         today = dt.date.today()
         lunar = self.win.lunar(today)
         now = dt.datetime.now()
-        p.setPen(QColor(t["side_ink"]))
-        p.setFont(font(12, 700))
-        clock = f"{now.hour:02d}:{now.minute:02d}"
+        p.setPen(QColor(t["sub"]))  # 날짜와 같은 색·글꼴
+        p.setFont(font(11))
+        clock = f"{'AM' if now.hour < 12 else 'PM'} {(now.hour % 12) or 12:02d}:{now.minute:02d}"
         room = p.fontMetrics().horizontalAdvance(clock)
         p.drawText(self.date.rect(), Qt.AlignRight | Qt.AlignVCenter, clock)
-        p.setPen(QColor(t["sub"]))
-        p.setFont(font(11))
         text = f"{today.month}월 {today.day}일 {WEEK[today.weekday()]}요일" + (f" · 음력 {lunar}" if lunar else "")
         p.drawText(self.date.rect(), Qt.AlignLeft | Qt.AlignVCenter,
                    p.fontMetrics().elidedText(text, Qt.ElideRight, self.date.width() - room - px(8)))
@@ -556,9 +554,10 @@ class Main(QWidget):
         self.today = QPushButton("오늘", objectName="flat")
         self.today.setCursor(Qt.PointingHandCursor)
         self.today.clicked.connect(win.go_today)
+        self.office = IconButton(win, "hide", "일코 모드", win.toggle_office)
         self.vee = VButton(win)
         self.vee.clicked.connect(win.open_menu)
-        for b in (self.prev, self.next, self.today):
+        for b in (self.prev, self.next, self.today, self.office):
             row.addWidget(b)
         row.addSpacing(px(6))
         row.addWidget(self.vee)
@@ -582,8 +581,9 @@ class Main(QWidget):
         self.layout().setContentsMargins(m, px(10), m, px(10))
         self.head.setFixedHeight(px(34))
         self.vee.setFixedSize(px(38), px(32))
-        for b in (self.prev, self.next, self.low, self.shut):
+        for b in (self.prev, self.next, self.office, self.low, self.shut):
             b.fit()
+        self.office.lit = self.win.office
         for b in (self.low, self.shut):
             b.setVisible(not self.win.desk)
         t = self.win.t
@@ -734,7 +734,23 @@ class Window(QWidget):
 
     # ── 모양 ──
     def name(self):
-        return "브로콜리 스케줄러"
+        return "업무 일정" if self.office else "브로콜리 스케줄러"
+
+    @property
+    def hide_titles(self):
+        return self.office and self.store.get("office_titles", False)
+
+    def title_of(self, blk):
+        """지금/다음·미니·뽀모도로에 쓰는 블록 이름. 제목 가리기면 가린다."""
+        return "•••" if self.hide_titles else blk["title"]
+
+    def toggle_office(self):
+        """일코 모드: 색은 그대로, 그림·스티커를 숨기고 이름·아이콘을 업무용으로 바꾼다."""
+        self.store.set("office", not self.office)
+        self.stickers.select(None)
+        self.apply_look()
+        if self.settings and self.settings.isVisible():
+            self.settings.later()
 
     def back(self, color):
         """바탕 색에 진하기(투명도)를 입힌다. 글씨·블록·그림은 그대로 선명하다 (캘린더·투두와 같은 방식)."""
@@ -770,6 +786,7 @@ class Window(QWidget):
         SCALE[0] = s.get("scale", 100) / 100
         TEXT[0] = s.get("text", 100) / 100
         set_family(s.get("font", ""))
+        self.office = bool(s.get("office", False))
         self.t = theme.make(s.get("theme", "broccoli"), s.get("dark", False), s.get("own"))
 
     def apply_look(self):
@@ -795,6 +812,8 @@ class Window(QWidget):
             self.actions_["icon"]()
 
     def icon(self):
+        if self.office and self.store.get("office_icon", True):
+            return QIcon(str(HERE / "data" / "office.ico"))
         return ownicon.get(self.store.folder, HERE / "data" / "icon.ico")
 
     def lay_out(self):
