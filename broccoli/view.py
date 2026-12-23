@@ -852,6 +852,7 @@ class Window(QWidget):
             pic.slides.index = min(pic.slides.index, max(0, len(pic.slides.items) - 1))
         self.lay_out()
         self.bring_place()
+        self.place_mode()
         self.reload()
         self.ready = True
         if self.menu and self.menu.isVisible():
@@ -1068,7 +1069,11 @@ class Window(QWidget):
         if not winpin.WINDOWS:
             return
         try:
-            if self.desk:
+            if self.mini and self.store.get("mini_top", False):  # 미니모드일 때만 항상 위에 (붙이기·띄우기와 상관없이)
+                self.keeper.stop()
+                self.pin = None
+                winapi.set_top(self, True)
+            elif self.desk:
                 hwnd = int(self.winId())
                 if not self.pin or self.pin.hwnd != hwnd:
                     self.pin = winpin.DesktopPin(hwnd)

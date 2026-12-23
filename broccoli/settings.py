@@ -506,6 +506,7 @@ class Settings(QDialog):
         self.head(box, "미니모드")
         box.addWidget(QLabel("위쪽 제목(이번 주)이나 날짜를 더블클릭하면 미니모드, 미니모드에서 더블클릭하면 원래 크기예요.", objectName="sub", wordWrap=True))
         box.addWidget(Switch(self.c, "미니모드에 뽀모도로 보이기", s.get("mini_pomo", True), w.set_mini_pomo))
+        self.switch(box, "mini_top", "미니모드일 때 항상 위에", False, lambda on: w.place_mode(), "바탕화면에 붙여 둬도 미니모드는 다른 창 위에 떠요")
 
     # ── 연동 ──
     def page_link(self, box):
