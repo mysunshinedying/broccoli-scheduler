@@ -2,7 +2,7 @@
 import datetime as dt
 
 from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen, QPolygonF
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QAbstractButton, QHBoxLayout, QVBoxLayout, QWidget
 
 from . import theme
@@ -182,6 +182,7 @@ def make_band(win):
         def __init__(self):
             Picture.__init__(self, win, "pomo_covers", "pomo", "")
             self.setup_face(win, False)
+            self.setAcceptDrops(False)  # 미니모드에 끌어다 놓은 그림은 스티커로 (에그투두와 같게)
 
         def fit(self):
             self.fit_face(px(62))
@@ -303,6 +304,13 @@ class MiniView(QWidget):
         if e.button() == Qt.LeftButton:
             self.win.windowHandle().startSystemMove()
 
+    def add_sticker(self):
+        from PySide6.QtWidgets import QFileDialog
+        from .common import IMAGES
+        path, _ = QFileDialog.getOpenFileName(self.win, "스티커로 붙일 그림", "", IMAGES)
+        if path:
+            self.win.stickers.add_file(path)
+
     def contextMenuEvent(self, e):
         from PySide6.QtWidgets import QMenu
         m = QMenu(self)
@@ -310,6 +318,19 @@ class MiniView(QWidget):
         shown = m.addAction("뽀모도로 보이기", lambda: self.win.set_mini_pomo(not self.shows_pomo()))
         shown.setCheckable(True)
         shown.setChecked(self.shows_pomo())
+        stick = m.addMenu("스티커")
+        s = self.win.stickers
+        on = {x["src"] for x in s.items}
+        for src in s.history[:12]:
+            a = stick.addAction(QIcon(s.thumb(src)), "", lambda src=src: s.toggle(src))
+            a.setCheckable(True)
+            a.setChecked(src in on)
+        if s.history:
+            stick.addSeparator()
+        stick.addAction("내 그림 붙이기", self.add_sticker)
+        lock = stick.addAction("스티커 고정", lambda: s.set_locked(not s.locked))
+        lock.setCheckable(True)
+        lock.setChecked(s.locked)
         m.addAction("설정", self.win.open_settings)
         if not self.win.desk:
             m.addSeparator()

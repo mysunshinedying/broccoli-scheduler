@@ -1,11 +1,11 @@
 """설정 창: 왼쪽에 탭, 오른쪽은 한 줄씩. 늘 브로콜리 창보다 위에 뜬다."""
 from PySide6.QtCore import QSize, Qt, QTimer
-from PySide6.QtGui import QColor
-from PySide6.QtWidgets import (QColorDialog, QComboBox, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
+from PySide6.QtGui import QColor, QKeySequence
+from PySide6.QtWidgets import (QColorDialog, QComboBox, QKeySequenceEdit, QCompleter, QDialog, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel, QListWidget,
                                QListWidgetItem, QMenu, QMessageBox, QPushButton, QScrollArea, QSlider, QSpinBox, QStackedWidget,
                                QVBoxLayout, QWidget)
 
-from . import about, fontlist, ownicon, theme
+from . import about, fontlist, ownicon, theme, win as winapi
 from .common import SUIT, Switch, hand, plain, style
 
 TABS = ["꾸미기", "뽀모도로", "블록", "알림", "창", "연동", "백업·정보"]
@@ -247,11 +247,32 @@ class Settings(QDialog):
         self.switch(box, "office", "일코 모드 켜기", False, lambda on: w.apply_look())
         self.switch(box, "office_icon", "아이콘도 업무용으로", True, lambda on: w.apply_look())
         self.switch(box, "office_titles", "블록 제목 가리기", False, lambda on: w.apply_look(), "마우스를 올린 블록만 보여요")
+        self.keys = QKeySequenceEdit(QKeySequence(s.get("hotkey", "")))
+        self.keys.setMaximumSequenceLength(1)
+        self.keys.setClearButtonEnabled(True)
+        self.keys.setFixedWidth(170)
+        self.keys.editingFinished.connect(self.set_hotkey)
+        self.line(box, "단축키", self.keys)
+        self.key_note = QLabel("칸을 누르고 쓸 키를 누르세요. 다른 프로그램을 쓰는 중에도 먹혀요. 에그투두와는 다른 키로 정해 주세요.", objectName="sub", wordWrap=True)
+        box.addWidget(self.key_note)
         self.head(box, "앱 아이콘")
         row = [push("내 그림으로", self.pick_icon)]
         if ownicon.path(s.folder).exists():
             row.append(push("기본", lambda: self.change_icon(None)))
         self.line(box, "작업 표시줄·바로가기 아이콘", *row)
+
+    def set_hotkey(self):
+        seq = self.keys.keySequence().toString(QKeySequence.PortableText)
+        parts = seq.split("+")
+        if seq and not (len(parts) > 1 and {"Ctrl", "Alt", "Meta"} & set(parts[:-1])):
+            self.key_note.setText("Ctrl이나 Alt를 함께 눌러 주세요.")
+            return
+        if winapi.set_hotkey(self.win, seq):
+            self.store.set("hotkey", seq)
+            self.key_note.setText("단축키를 바꿨어요." if seq else "단축키를 쓰지 않아요.")
+        else:
+            winapi.set_hotkey(self.win, self.store.get("hotkey", ""))
+            self.key_note.setText("다른 프로그램(에그투두 포함)이 이미 쓰는 키예요. 다른 걸 골라 주세요.")
 
     def pick_theme(self, key):
         self.store.set("theme", key)
