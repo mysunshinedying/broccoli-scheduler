@@ -581,6 +581,7 @@ class Main(QWidget):
         self.layout().setContentsMargins(m, px(10), m, px(10))
         self.head.setFixedHeight(px(34))
         self.vee.setFixedSize(px(38), px(32))
+        self.today.setFixedHeight(px(28))  # 옆의 아이콘 단추와 높이를 맞춘다
         for b in (self.prev, self.next, self.office, self.low, self.shut):
             b.fit()
         self.office.lit = self.win.office
@@ -588,7 +589,7 @@ class Main(QWidget):
             b.setVisible(not self.win.desk)
         t = self.win.t
         self.setStyleSheet(
-            f"QPushButton#flat {{ background: {t['soft']}; color: {t['on_soft']}; border: 0; padding: {px(4)}px {px(10)}px; font-size: {px(12)}px; }}"
+            f"QPushButton#flat {{ background: {t['soft']}; color: {t['on_soft']}; border: 0; padding: 0 {px(10)}px; font-size: {px(12)}px; }}"
             f"QPushButton#chip {{ border: 0; padding: {px(5)}px {px(10)}px; font-size: {px(11)}px; color: {t['ink']}; }}"
             f"QPushButton#new {{ background: transparent; border: 1px solid {t['line']}; padding: {px(4)}px {px(10)}px; font-size: {px(11)}px; color: {t['ink']}; }}")
         self.fill_chips(True)
@@ -1210,6 +1211,9 @@ class Window(QWidget):
                     return True, 1
                 elif msg == winapi.WAKE:
                     QTimer.singleShot(0, self.come)
+                    return True, 0
+                elif msg == winapi.WM_HOTKEY:  # 일코 모드 단축키
+                    QTimer.singleShot(0, self.toggle_office)
                     return True, 0
                 elif self.pin:
                     self.pin.filter(pointer)

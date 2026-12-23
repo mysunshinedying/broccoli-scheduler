@@ -148,6 +148,7 @@ def main():
     tray.activated.connect(lambda why: win.toggle_shown() if why in (QSystemTrayIcon.Trigger,) else None)
     tray.messageClicked.connect(win.come)
     tray.show()
+    winapi.set_hotkey(win, store.get("hotkey", ""))  # 일코 모드 단축키 (설정 → 꾸미기)
     win.actions_ = {"link": link, "open_link": open_link, "autostart": autostart, "icon": icon, "quit": leave, "restart": restart}
     from .updater import Updater
     update = Updater("브로콜리 스케줄러", store, tray, win.plain_css, leave)
