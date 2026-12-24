@@ -224,7 +224,8 @@ class Store(val folder: File, open: (File) -> Db) {
     fun done(h: JSONObject, value: Int) = value >= maxOf(1, h.optInt("goal", 1))
 
     // ── 토마토 캘린더 (읽기만, 누를 때만 가져온다) ──
-    data class CalEvent(val cal: String, val date: String, val title: String, val calcat: Int, val start: Int, val end: Int, val seen: Boolean)
+    /** start == null: 시간 없는 일정 (가져올 때 시각을 정한다). length: 정했을 때 쓸 길이. */
+    data class CalEvent(val cal: String, val date: String, val title: String, val calcat: Int, val start: Int?, val end: Int?, val seen: Boolean, val length: Int = 60)
 
     fun calNames(): List<String> = (raw("cal_names") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: CAL_DEFAULT
 
@@ -232,18 +233,19 @@ class Store(val folder: File, open: (File) -> Db) {
         val chosen = (raw("cal_cats") as? JSONArray)?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() }
         val base = getInt("cal_minutes", 60)
         val seen = all("calseen").map { it.optString("cal") }.toSet()
-        return db.query("SELECT id, date, name, time, cat FROM cal WHERE date BETWEEN ? AND ? AND deleted=0 AND time<>'' ORDER BY date, time",
+        return db.query("SELECT id, date, name, time, cat FROM cal WHERE date BETWEEN ? AND ? AND deleted=0 ORDER BY date, time='', time",
             listOf(first.toString(), last.toString())).mapNotNull { r ->
             val cat = (r[4] as Number).toInt()
             if (chosen != null && cat !in chosen) return@mapNotNull null
-            val start = parseHm(r[3] as String) ?: return@mapNotNull null
+            val start = (r[3] as String).takeIf { it.isNotEmpty() }?.let { parseHm(it) }
             val length = presetMinutes(r[2] as String) ?: base
-            CalEvent(r[0] as String, r[1] as String, r[2] as String, cat, start, minOf(DAY, start + length), r[0] as String in seen)
+            CalEvent(r[0] as String, r[1] as String, r[2] as String, cat, start, start?.let { minOf(DAY, it + length) }, r[0] as String in seen, length)
         }
     }
 
     fun importCalendar(events: List<CalEvent>) {
         for (e in events) {
+            if (e.start == null) continue  // 시간 없는 일정은 시각을 정해야 가져온다
             put("once", JSONObject().put("date", e.date).put("title", e.title).put("cat", JSONObject.NULL).put("calcat", e.calcat)
                 .put("start", e.start).put("end", e.end).put("from_cal", e.cal))
             put("calseen", JSONObject().put("cal", e.cal), "calseen@${e.cal}")

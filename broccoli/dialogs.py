@@ -1,12 +1,12 @@
 """블록 고치기, 겹칠 때 묻기, 주간 루틴 목록, 작은 루틴 고치기. 모두 브로콜리 창보다 위에 뜬다."""
 import datetime as dt
 
-from PySide6.QtCore import QDate, Qt, QTime
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+from PySide6.QtCore import QDate, QSize, Qt, QTime
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDateEdit, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QPushButton, QRadioButton, QSpinBox, QTimeEdit, QVBoxLayout, QWidget)
 
 from .common import hand
-from .store import hm
+from .store import DAY, hm
 
 WEEK = "월화수목금토일"
 
@@ -553,8 +553,18 @@ class QuickHabit(QDialog):
         self.accept()
 
 
+class TimePick(QComboBox):
+    """시각 고르기: 아직 안 골랐으면 목록을 아침 9시 근처부터 보여 준다."""
+
+    def showPopup(self):
+        super().showPopup()
+        if self.currentIndex() == 0:
+            self.view().scrollTo(self.model().index(19, 0), QAbstractItemView.PositionAtTop)
+
+
 class CalImport(QDialog):
-    """토마토 캘린더에서 시간이 있는 일정을 골라서 가져온다. 가져온 것은 그날 블록이 되고 다시 가져오지 않는다."""
+    """토마토 캘린더에서 일정을 골라서 가져온다. 시간이 없는 일정은 여기서 시작 시각을 정한다.
+    가져온 것은 그날 블록이 되고 다시 가져오지 않는다."""
 
     def __init__(self, win):
         super().__init__()
@@ -603,23 +613,65 @@ class CalImport(QDialog):
         self.events = self.store.calendar_events(first, last)
         names = list(self.store.get("cal_names", ["마감", "일정", "약속", "취미", "기념일", "기타"]))
         self.list.clear()
-        for e in self.events:
+        self.times = {}
+        for i, e in enumerate(self.events):
             d = dt.date.fromisoformat(e["date"])
             cat = names[e["calcat"]] if 0 <= e["calcat"] < len(names) else "미분류"
-            item = QListWidgetItem(f"{d.month}/{d.day}({WEEK[d.weekday()]})  {hm(e['start'])}  {e['title']}   · {cat}" +
+            when = hm(e["start"]) if e["start"] is not None else "시간 없음"
+            item = QListWidgetItem(f"{d.month}/{d.day}({WEEK[d.weekday()]})  {when}  {e['title']}   · {cat}" +
                                    ("   (가져옴)" if e["seen"] else ""))
             if e["seen"]:
                 item.setFlags(Qt.NoItemFlags)
             else:
                 item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
-                item.setCheckState(Qt.Checked)
+                item.setCheckState(Qt.Checked if e["start"] is not None else Qt.Unchecked)
             self.list.addItem(item)
+            if e["start"] is None and not e["seen"]:
+                self.time_box(i, item)
         new = sum(1 for e in self.events if not e["seen"])
-        self.note.setText(status or (f"시간이 있는 일정 {len(self.events)}개 중 새로 가져올 수 있는 것 {new}개. 빼고 싶은 건 체크를 끄세요."
+        loose = sum(1 for e in self.events if not e["seen"] and e["start"] is None)
+        self.note.setText(status or ((f"새로 가져올 수 있는 일정 {new}개. 빼고 싶은 건 체크를 끄세요."
+                                      + (f" 시간이 없는 일정 {loose}개는 오른쪽에서 시작 시각을 고르면 같이 가져와요." if loose else ""))
                                      if self.events else "이 기간에는 가져올 일정이 없어요."))
         self.go.setEnabled(new > 0)
 
+    def time_box(self, i, item):
+        """시간 없는 일정 줄 오른쪽에 시작 시각 고르기. 고르면 체크가 켜진다."""
+        holder = QWidget()
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 6, 0)
+        row.addStretch(1)
+        pick = TimePick()
+        pick.addItem("시작 시각", None)
+        for m in range(0, DAY, 30):
+            pick.addItem(hm(m), m)
+        pick.setMaxVisibleItems(12)
+        pick.setFixedWidth(110)
+        pick.setCursor(Qt.PointingHandCursor)
+
+        def chosen(_):
+            m = pick.currentData()
+            self.times[i] = m
+            item.setCheckState(Qt.Checked if m is not None else Qt.Unchecked)
+        pick.currentIndexChanged.connect(chosen)
+        row.addWidget(pick)
+        self.list.setItemWidget(item, holder)
+        item.setSizeHint(QSize(0, max(item.sizeHint().height(), pick.sizeHint().height() + 6)))
+
     def take(self):
-        picked = [e for i, e in enumerate(self.events) if not e["seen"] and self.list.item(i).checkState() == Qt.Checked]
+        picked, missing = [], 0
+        for i, e in enumerate(self.events):
+            if e["seen"] or self.list.item(i).checkState() != Qt.Checked:
+                continue
+            if e["start"] is None:
+                start = self.times.get(i)
+                if start is None:
+                    missing += 1
+                    continue
+                e = dict(e, start=start, end=min(DAY, start + e["length"]))
+            picked.append(e)
+        if missing:
+            self.note.setText(f"시간 없는 일정 {missing}개에 시작 시각을 골라 주세요. 빼려면 체크를 끄세요.")
+            return
         self.store.import_calendar(picked)
         self.accept()

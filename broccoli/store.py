@@ -153,28 +153,32 @@ class Store:
         return True
 
     def calendar_events(self, first, last):
-        """가져오기 창에 보일 캘린더 일정: 시간이 있는 것, 고른 분류만, first~last 날짜. seen = 이미 가져온 적 있음."""
+        """가져오기 창에 보일 캘린더 일정: 고른 분류만, first~last 날짜. seen = 이미 가져온 적 있음.
+        시간이 없는 일정은 start=None (가져올 때 사용자가 시각을 정한다)."""
         chosen, base = self.get("cal_cats"), self.get("cal_minutes", 60)
         cats = None if chosen is None else set(chosen)  # 고른 적 없으면 전부
         seen = {x["cal"] for x in self.all("calseen").values()}
         out = []
         for cid, date, name, time_, cat in self.db.execute(
-                "SELECT id, date, name, time, cat FROM cal WHERE date BETWEEN ? AND ? AND deleted=0 AND time<>'' ORDER BY date, time",
+                "SELECT id, date, name, time, cat FROM cal WHERE date BETWEEN ? AND ? AND deleted=0 ORDER BY date, time='', time",
                 (first.isoformat(), last.isoformat())):
             if cats is not None and cat not in cats:
                 continue
             try:
-                start = parse_hm(time_)
+                start = parse_hm(time_) if time_ else None
             except ValueError:
-                continue
+                start = None
             length = self.preset_minutes(name) or base
-            out.append(dict(cal=cid, date=date, title=name, calcat=cat, start=start, end=min(DAY, start + length), seen=cid in seen))
+            out.append(dict(cal=cid, date=date, title=name, calcat=cat, start=start, length=length,
+                            end=None if start is None else min(DAY, start + length), seen=cid in seen))
         return out
 
     def import_calendar(self, events):
         """골라서 가져온 일정은 브로콜리의 '그날 블록'이 된다. 그 뒤로는 여기서 마음대로 고치고 지워도 되고,
         한 번 가져온 일정은 다시 가져오지 않는다 (지웠어도)."""
         for e in events:
+            if e.get("start") is None:  # 시간 없는 일정은 시각을 정해야 가져온다
+                continue
             self.put("once", {"date": e["date"], "title": e["title"], "cat": None, "calcat": e["calcat"],
                               "start": e["start"], "end": e["end"], "from_cal": e["cal"]})
             self.put("calseen", {"cal": e["cal"]}, f"calseen@{e['cal']}")

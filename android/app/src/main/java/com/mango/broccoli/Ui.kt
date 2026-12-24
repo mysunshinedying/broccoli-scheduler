@@ -977,7 +977,11 @@ fun CalImport(app: AppState, pal: Palette, close: () -> Unit) {
     val events = remember(loading, range, app.rev) { store.calendarEvents(first, last) }
     val names = remember(app.rev, loading) { store.calNames() }
     var off by remember { mutableStateOf(setOf<String>()) }
-    val picked = events.filter { !it.seen && it.cal !in off }
+    var times by remember { mutableStateOf(mapOf<String, Int>()) }  // 시간 없는 일정에 고른 시작 시각
+    val context = LocalContext.current
+    val picked = events.filter { !it.seen && it.cal !in off && (it.start != null || it.cal in times) }.map { e ->
+        if (e.start != null) e else times.getValue(e.cal).let { s -> e.copy(start = s, end = minOf(DAY, s + e.length)) }
+    }
     Panel(pal, "캘린더에서 가져오기", close, buttons = {
         Btn(pal, "취소") { close() }
         Btn(pal, "가져오기 ${picked.size}", true) { if (picked.isNotEmpty()) { store.importCalendar(picked); close() } }
@@ -989,18 +993,29 @@ fun CalImport(app: AppState, pal: Palette, close: () -> Unit) {
             loading -> T("캘린더 일정을 받는 중이에요.", 13, pal.sub)
             app.client == null -> T("연동하지 않아서 받은 캘린더 일정이 없어요. 설정 → 연동에서 캘린더와 같은 키를 골라주세요.", 13, pal.sub)
             events.isEmpty() -> T("이 기간에는 가져올 일정이 없어요.", 13, pal.sub)
+            events.any { !it.seen && it.start == null } -> T("시간이 없는 일정은 시작 시각을 고르면 같이 가져와요.", 13, pal.sub)
         }
         for (e in events) {
             val d = LocalDate.parse(e.date)
-            val on = !e.seen && e.cal !in off
-            Row(Modifier.fillMaxWidth().clip(R8).border(1.dp, c(pal.line), R8).clickable(enabled = !e.seen) { off = if (e.cal in off) off - e.cal else off + e.cal }
+            val chosen = e.start ?: times[e.cal]
+            val on = !e.seen && e.cal !in off && chosen != null
+            val pickTime = {
+                TimePickerDialog(context, { _, h, m -> times = times + (e.cal to (h * 60 + (m + 2) / 5 * 5).coerceAtMost(DAY - 5)); off = off - e.cal },
+                    (chosen ?: 540) / 60, (chosen ?: 540) % 60, true).show()
+            }
+            Row(Modifier.fillMaxWidth().clip(R8).border(1.dp, c(pal.line), R8).clickable(enabled = !e.seen) {
+                    if (chosen == null) pickTime() else off = if (e.cal in off) off - e.cal else off + e.cal }
                 .padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(c(if (on) pal.icon else pal.body))
                     .border(1.dp, c(if (e.seen) pal.grid else pal.icon), RoundedCornerShape(4.dp)), Alignment.Center) { if (on) T("✓", 11, "#FFFFFF", 700) }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    T("${d.monthValue}/${d.dayOfMonth}(${WEEK[d.week()]}) ${hm(e.start)}  ${e.title}", 14, if (e.seen) pal.sub else pal.ink, 700, lines = 1)
+                    T("${d.monthValue}/${d.dayOfMonth}(${WEEK[d.week()]}) ${e.start?.let { hm(it) } ?: "시간 없음"}  ${e.title}", 14, if (e.seen) pal.sub else pal.ink, 700, lines = 1)
                     T((names.getOrNull(e.calcat) ?: "미분류") + if (e.seen) " · 가져옴" else "", 12, pal.sub)
+                }
+                if (e.start == null && !e.seen) {
+                    Box(Modifier.padding(end = 8.dp).clip(R8).border(1.dp, c(if (chosen != null) pal.icon else pal.line), R8).clickable { pickTime() }
+                        .padding(10.dp, 6.dp)) { T(chosen?.let { hm(it) } ?: "시작 시각", 13, if (chosen != null) pal.ink else pal.sub, 700) }
                 }
                 Box(Modifier.size(10.dp).clip(RoundedCornerShape(5.dp)).background(c(Theme.calColor(e.calcat, pal.dark))))
             }
