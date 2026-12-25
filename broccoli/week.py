@@ -215,12 +215,14 @@ class WeekView(QWidget):
             if blk["source"] == "routine":
                 m.addAction("고치기", lambda: w.edit_block(blk, day))
                 m.addAction("이날만 빼기", lambda: self.store.change_day(day, blk["block"], "skip"))
+                m.addAction("내일로 미루기", lambda: w.postpone(blk, day))
                 if blk.get("was") is not None:
                     m.addAction("이날은 밀지 않기 (겹쳐 두기)", lambda: self.store.change_day(day, blk["block"], "keep"))
                 m.addSeparator()
                 m.addAction("루틴 지우기 (모든 날)", lambda: w.delete_routine(blk))
             elif blk["source"] == "once":
                 m.addAction("고치기", lambda: w.edit_block(blk, day))
+                m.addAction("내일로 미루기", lambda: w.postpone(blk, day))
                 m.addAction("지우기", lambda: self.store.remove(blk["id"]))
 
         else:

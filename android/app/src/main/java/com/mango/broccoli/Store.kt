@@ -22,6 +22,9 @@ fun parseHm(text: String): Int? = text.split(":").takeIf { it.size == 2 }?.let {
 }
 fun LocalDate.week() = dayOfWeek.value - 1  // 월=0
 
+/** 주마다 채우는 루틴인지 (예: 운동 주 3번) */
+fun weekly(h: JSONObject) = h.optString("per") == "week"
+
 data class Row(val id: String, val kind: String, val data: String, val created: Double, val updated: Double, val deleted: Int)
 
 /** 그날 보이는 블록 하나. source = routine | once */
@@ -215,8 +218,51 @@ class Store(val folder: File, open: (File) -> Db) {
     }
 
     // ── 루틴 (PC에서는 처음에 작은 루틴이라고 불렀다) ──
-    fun habits(day: LocalDate? = null) = all("habit").sortedWith(compareBy({ it.optInt("order") }, { it.optString("title") }))
-        .filter { h -> day == null || h.optJSONArray("days")?.let { d -> (0 until d.length()).any { d.getInt(it) == day.week() } } ?: true }
+    /** day가 있으면 그날 보일 루틴: 매일 루틴은 그 요일에, 주마다 루틴은 늘(이번 주를 숨겼으면 빼고). PC store.habits와 같다. */
+    fun habits(day: LocalDate? = null, hidden: Boolean = false) = all("habit").sortedWith(compareBy({ it.optInt("order") }, { it.optString("title") }))
+        .filter { h ->
+            when {
+                day == null -> true
+                weekly(h) -> hidden || h.optString("hide") != period(h, day).first.toString()
+                else -> h.optJSONArray("days")?.let { d -> (0 until d.length()).any { d.getInt(it) == day.week() } } ?: true
+            }
+        }
+
+    /** 주마다 루틴에서 day가 든 한 주 (첫날, 끝날) */
+    fun period(h: JSONObject, day: LocalDate): Pair<LocalDate, LocalDate> {
+        val first = day.minusDays(((day.week() - h.optInt("start", 0)) % 7 + 7).toLong() % 7)
+        return first to first.plusDays(6)
+    }
+
+    /** 목표와 견줄 값: 매일 루틴은 그날 것, 주마다 루틴은 그 주(첫날~day)의 합 */
+    fun total(h: JSONObject, day: LocalDate): Int {
+        if (!weekly(h)) return tick(h, day)
+        val first = period(h, day).first
+        var sum = 0; var d = first
+        while (!d.isAfter(day)) { sum += tick(h, d); d = d.plusDays(1) }
+        return sum
+    }
+
+    /** 주마다 루틴의 합을 value로 맞춘다. 오늘 것만 바꾸고, 줄일 때 모자라면 앞의 날부터 뺀다. */
+    fun addWeek(h: JSONObject, day: LocalDate, value: Int) {
+        val first = period(h, day).first
+        var diff = value - total(h, day)
+        val today = tick(h, day)
+        if (diff >= 0 || today + diff >= 0) { setTick(h, day, today + diff); return }
+        setTick(h, day, 0); diff += today
+        var d = day.minusDays(1)
+        while (diff < 0 && !d.isBefore(first)) {
+            val v = tick(h, d)
+            if (v > 0) { val take = minOf(v, -diff); setTick(h, d, v - take); diff += take }
+            d = d.minusDays(1)
+        }
+    }
+
+    fun hideWeek(h: JSONObject, day: LocalDate, on: Boolean = true) {
+        val data = JSONObject(h.toString()).put("hide", if (on) period(h, day).first.toString() else "")
+        data.remove("id"); data.remove("kind")
+        put("habit", data, h.getString("id"))
+    }
 
     fun tick(h: JSONObject, day: LocalDate) = one("${h.getString("id")}@$day")?.optInt("value") ?: 0
     fun setTick(h: JSONObject, day: LocalDate, value: Int) =

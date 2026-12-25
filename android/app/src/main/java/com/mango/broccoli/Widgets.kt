@@ -58,7 +58,7 @@ private fun cp(hex: String, alpha: Float = 1f) = ColorProvider(col(hex, alpha))
 fun widgetAlpha(store: Store) = store.getInt("widget_alpha", 100).coerceIn(0, 100) / 100f
 
 /** 위젯에 나올 루틴: 고른 것, 없으면 오늘 있는 첫 번째 횟수 루틴, 없으면 첫 번째 루틴 */
-fun widgetHabit(store: Store, day: LocalDate) = store.habits(day).let { list ->
+fun widgetHabit(store: Store, day: LocalDate) = store.habits(day).filter { !weekly(it) }.let { list ->  // 위젯은 매일 루틴만
     list.firstOrNull { it.getString("id") == store.getString("widget_habit", "") }
         ?: list.firstOrNull { it.optString("how") == "count" } ?: list.firstOrNull()
 }

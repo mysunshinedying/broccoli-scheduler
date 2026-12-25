@@ -52,12 +52,14 @@ object Notes {
         if (store.getBool("note_habit", true)) {
             val at = parseHm(store.getString("note_habit_time", "21:00")) ?: (21 * 60)
             for (h in store.habits(day)) {
-                val id = h.getString("id"); val v = store.tick(h, day)
+                if (weekly(h) && day != store.period(h, day).second) continue  // 주마다 루틴은 그 주 마지막 날에만
+                val id = h.getString("id"); val v = store.total(h, day)
                 if (id in off || store.done(h, v)) continue
+                val whenText = if (weekly(h)) "이번 주" else "오늘"
                 val goal = maxOf(1, h.optInt("goal", 1)); val unit = h.optString("unit")
                 val check = h.optString("how") == "check"
                 out += Trig(at, "h|$id|$day", "habit", if (check) h.optString("title") else "${h.optString("title")} ${"%,d".format(v)}/${"%,d".format(goal)}$unit",
-                    if (check) "아직 안 했어요" else "오늘 ${"%,d".format(goal - v)}$unit 남았어요", id, check)
+                    if (check) "$whenText 아직 안 했어요" else "$whenText ${"%,d".format(goal - v)}$unit 남았어요", id, check)
             }
         }
         return out
@@ -156,8 +158,9 @@ class NoteReceiver : BroadcastReceiver() {
             "plus" -> {
                 val h = intent.getStringExtra("habit")?.let { store.one(it) }
                 if (h != null) {
-                    val day = LocalDate.now(); val v = store.tick(h, day)
-                    store.setTick(h, day, if (intent.getBooleanExtra("check", false)) 1 else v + 1)
+                    val day = LocalDate.now(); val check = intent.getBooleanExtra("check", false)
+                    if (weekly(h)) store.addWeek(h, day, if (check) 1 else store.total(h, day) + 1)
+                    else store.setTick(h, day, if (check) 1 else store.tick(h, day) + 1)
                 }
                 NotificationManagerCompat.from(context).cancel(id)
                 SyncWorker.pushSoon(context)

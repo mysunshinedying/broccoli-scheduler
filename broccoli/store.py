@@ -7,7 +7,9 @@
 - once    그날만 넣은 블록 {date, title, cat, start, end}
 - change  루틴을 그날만 바꾼 것 (id = 루틴id@날짜) {block, date, action: skip|move|push|keep, start, end}
 - preset  자주 쓰는 블록 {title, cat, minutes}
-- habit   작은 루틴   {title, icon, kind: count|check|number, goal, unit, days, order}
+- habit   작은 루틴   {title, icon, kind: count|check|number, goal, unit, days, order,
+                       per: day|week, start: 한 주의 시작 요일(0=월), hide: 숨긴 주의 첫날}
+                       per=week: 목표는 start 요일부터 7일 동안의 합. 기록(tick)은 그대로 날마다.
 - calseen 캘린더에서 이미 가져온 일정 (id = calseen@캘린더id) {cal}. 가져온 일정은 once 블록이 된다 (from_cal, calcat)
 - tick    작은 루틴 체크 (id = 작은루틴id@날짜) {habit, date, value}
 """
@@ -30,6 +32,11 @@ def parse_hm(text):
     h, m = text.split(":")
     return int(h) * 60 + int(m)
 
+
+
+def weekly(habit):
+    """주마다 채우는 루틴인지 (예: 운동 주 3번)."""
+    return habit.get("per") == "week"
 
 class Store:
     def __init__(self, folder):
@@ -262,9 +269,46 @@ class Store:
         return now, nxt
 
     # ── 작은 루틴 ──
-    def habits(self, day=None):
+    def habits(self, day=None, hidden=False):
+        """day가 있으면 그날 보일 루틴: 매일 루틴은 그 요일에, 주마다 루틴은 늘(이번 주를 숨겼으면 빼고)."""
         out = sorted(self.all("habit").values(), key=lambda h: (h.get("order", 0), h["title"]))
-        return [h for h in out if day is None or day.weekday() in h.get("days", list(range(7)))]
+        if day is None:
+            return out
+        return [h for h in out if (weekly(h) and (hidden or h.get("hide") != self.period(h, day)[0].isoformat()))
+                or (not weekly(h) and day.weekday() in h.get("days", list(range(7))))]
+
+    def period(self, habit, day):
+        """주마다 루틴에서 day가 든 한 주(첫날, 끝날)."""
+        first = day - dt.timedelta((day.weekday() - habit.get("start", 0)) % 7)
+        return first, first + dt.timedelta(6)
+
+    def total(self, habit, day):
+        """목표와 견줄 값: 매일 루틴은 그날 것, 주마다 루틴은 그 주(첫날~day)의 합."""
+        if not weekly(habit):
+            return self.tick(habit, day)
+        first, _ = self.period(habit, day)
+        return sum(self.tick(habit, first + dt.timedelta(n)) for n in range((day - first).days + 1))
+
+    def add_week(self, habit, day, value):
+        """주마다 루틴의 합을 value로 맞춘다. 오늘 것만 바꾸고, 모자라면(줄일 때) 앞의 날부터 뺀다."""
+        first, _ = self.period(habit, day)
+        diff = value - self.total(habit, day)
+        today = self.tick(habit, day)
+        if diff >= 0 or today + diff >= 0:
+            return self.set_tick(habit, day, today + diff)
+        self.set_tick(habit, day, 0)
+        diff += today
+        d = day - dt.timedelta(1)
+        while diff < 0 and d >= first:
+            v = self.tick(habit, d)
+            if v:
+                take = min(v, -diff)
+                self.set_tick(habit, d, v - take)
+                diff += take
+            d -= dt.timedelta(1)
+
+    def hide_week(self, habit, day, on=True):
+        self.put("habit", dict({k: v for k, v in habit.items() if k != "id"}, hide=self.period(habit, day)[0].isoformat() if on else ""), habit["id"])
 
     def tick(self, habit, day):
         t = self.one(f"{habit['id']}@{day.isoformat()}")

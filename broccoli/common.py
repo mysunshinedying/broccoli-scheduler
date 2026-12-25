@@ -139,6 +139,7 @@ def plain(dark):
 
 def style(c):
     down, check = (HERE / "data" / "down.png").as_posix(), (HERE / "data" / "check.png").as_posix()
+    up = (HERE / "data" / "up.png").as_posix()
     return f"""
         * {{ font-family: '{SUIT.get(500)}'; font-size: 14px; color: {c['ink']}; }}
         QMessageBox QPushButton, QProgressDialog QPushButton {{ min-width: 84px; }}
@@ -157,10 +158,19 @@ def style(c):
         QPushButton#danger {{ background: #9E0000; color: #FFFFFF; border: 0; }}
         QComboBox, QLineEdit, QKeySequenceEdit QLineEdit {{ background: {c['paper']}; border: 1px solid {c['edge']}; padding: 0 9px; min-height: 30px;
             selection-background-color: {c['main']}; selection-color: {c['on_main']}; }}
+        QAbstractSpinBox {{ background: {c['paper']}; border: 1px solid {c['edge']}; padding: 0 6px; min-height: 30px;
+            selection-background-color: {c['main']}; selection-color: {c['on_main']}; }}
+        QAbstractSpinBox::up-button, QAbstractSpinBox::down-button, QDateEdit::drop-down {{ border: 0; width: 18px; background: transparent; }}
+        QAbstractSpinBox::up-arrow {{ image: url("{up}"); width: 9px; height: 9px; }}
+        QAbstractSpinBox::down-arrow, QDateEdit::down-arrow {{ image: url("{down}"); width: 10px; height: 10px; }}
+        QCalendarWidget QWidget {{ background: {c['paper']}; color: {c['ink']}; alternate-background-color: {c['soft']}; }}
+        QCalendarWidget QAbstractItemView {{ selection-background-color: {c['main']}; selection-color: {c['on_main']}; }}
         QComboBox::drop-down {{ border: 0; width: 24px; }}
         QComboBox::down-arrow {{ image: url("{down}"); width: 12px; height: 12px; }}
         QComboBox QAbstractItemView {{ background: {c['paper']}; selection-background-color: {c['soft']}; selection-color: {c['ink']}; }}
-        QCheckBox {{ background: transparent; spacing: 5px; }}
+        QCheckBox, QRadioButton {{ background: transparent; spacing: 5px; }}
+        QRadioButton::indicator {{ width: 14px; height: 14px; border: 1px solid {c['edge']}; border-radius: 8px; background: {c['paper']}; }}
+        QRadioButton::indicator:checked {{ border: 4px solid {c['main']}; width: 8px; height: 8px; border-radius: 8px; }}
         QCheckBox::indicator {{ width: 14px; height: 14px; border: 1px solid {c['edge']}; border-radius: 3px; background: {c['paper']}; }}
         QCheckBox::indicator:checked {{ background: {c['main']}; border: 1px solid {c['main']}; image: url("{check}"); }}
         QListWidget {{ background: {c['paper']}; border: 1px solid {c['line']}; }}

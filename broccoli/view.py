@@ -13,6 +13,7 @@ from .pomodoro import Pomodoro
 from .slides import Slides
 from .stickers import Stickers
 from .week import PRESET_MIME, WEEK, WeekView
+from .store import weekly
 
 PAD = 200  # 스티커가 있을 때만 생기는 창 둘레의 투명한 여백
 SIZE = (1100, 700)
@@ -248,26 +249,42 @@ class Habits(QWidget):
         p, t, w = QPainter(self), self.win.t, self.width()
         p.setRenderHint(QPainter.Antialiasing)
         store, today, ink = self.win.store, dt.date.today(), t["side_ink"]
-        p.setPen(QColor(ink))
+        # 오늘(매일 루틴) / 이번 주(주마다 루틴) 탭
+        week_tab = self.win.store.get("habit_tab", "day") == "week"
         p.setFont(font(12, 700))
-        p.drawText(QRect(0, 0, w, px(22)), Qt.AlignLeft | Qt.AlignVCenter, "루틴")
+        self.tabs, x = [], 0
+        for key, text in (("day", "오늘 루틴"), ("week", "이번 주 루틴")):
+            # 글자를 아래 줄들과 같은 왼쪽 선에 맞추고, 고른 탭은 밑줄로 (둥근 칸은 글자가 안쪽으로 밀려 줄이 안 맞았다)
+            on = (key == "week") == week_tab
+            tw = p.fontMetrics().horizontalAdvance(text)
+            r = QRect(x, 0, tw, px(22))
+            p.setPen(QColor(ink if on else t["sub"]))
+            p.drawText(r, Qt.AlignLeft | Qt.AlignVCenter, text)
+            if on:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(t["icon"]))
+                p.drawRoundedRect(QRectF(x, px(20), tw, px(2)), px(1), px(1))
+            self.tabs.append((r.adjusted(-px(4), 0, px(6), 0), key))
+            x += tw + px(14)
         self.plus = QRect(w - px(22), 0, px(22), px(22))  # 바로 추가
         p.setPen(Qt.NoPen)
         p.setBrush(QColor(t["accent"]))
         p.drawRoundedRect(QRectF(self.plus).adjusted(px(2), px(2), -px(2), -px(2)), px(4), px(4))
         draw_icon(p, "plus", self.plus, theme.ink_on(t["accent"]), px(13), 2)
-        self.rows, y, line = [], px(24), px(30)
-        habits = store.habits(today)
+        self.rows, y, line = [], px(30), px(30)  # 탭 아래 여백
+        habits = [h for h in store.habits(today) if weekly(h) == week_tab]
         if not habits:
             p.setFont(font(11))
             p.setPen(QColor(t["sub"]))
-            p.drawText(QRect(0, y, w, px(40)), Qt.AlignLeft | Qt.TextWordWrap, "+를 눌러 물 마시기 같은\n루틴을 넣어보세요")
+            hint = "+를 눌러 운동 주 3번 같은\n주마다 루틴을 넣어보세요" if week_tab else "+를 눌러 물 마시기 같은\n루틴을 넣어보세요"
+            p.drawText(QRect(0, y, w, px(40)), Qt.AlignLeft | Qt.TextWordWrap, hint)
             return
         for h in habits:
             if y + line > self.height():
                 break
             r = QRect(0, y, w, line)
-            v = store.tick(h, today)
+            week = weekly(h)
+            v = store.total(h, today)  # 주마다 루틴은 이번 주 합
             done = store.done(h, v)
             p.setPen(QPen(QColor(t["line"]), 1))
             p.drawLine(r.bottomLeft(), r.bottomRight())
@@ -300,9 +317,10 @@ class Habits(QWidget):
                         p.drawRoundedRect(c, px(2), px(2))
                         cups.append(c.adjusted(-gap / 2, -px(6), gap / 2, px(6)))
                     p.setPen(QColor(t["icon"] if done else t["sub"]))
-            right = "완료" if h.get("how") == "check" and done else f"{v:,}/{h.get('goal', 1):,}{h.get('unit', '')}"
+            right = "완료" if (h.get("how") == "check" or week) and done else f"{v:,}/{h.get('goal', 1):,}{h.get('unit', '')}"
             if h.get("how") == "check" and not done:
                 right = "0/1"
+
             p.drawText(QRect(0, y, w, line), Qt.AlignRight | Qt.AlignVCenter, right)
             self.rows.append((r, h, cups))
             y += line
@@ -322,20 +340,27 @@ class Habits(QWidget):
         e.accept()  # 눌림을 받아야 뗄 때(클릭)도 이 칸으로 온다
 
     def on_plus(self, pos):
-        return getattr(self, "plus", QRect()).contains(pos) or (not self.rows and QRect(0, px(24), self.width(), px(40)).contains(pos))
+        return getattr(self, "plus", QRect()).contains(pos) or (not self.rows and QRect(0, px(30), self.width(), px(40)).contains(pos))
 
     def mouseMoveEvent(self, e):
         pos = e.position().toPoint()
-        self.setCursor(Qt.PointingHandCursor if self.at(pos) or self.on_plus(pos) else Qt.ArrowCursor)
+        tab = any(r.contains(pos) for r, _ in getattr(self, "tabs", []))
+        self.setCursor(Qt.PointingHandCursor if tab or self.at(pos) or self.on_plus(pos) else Qt.ArrowCursor)
 
     def mouseReleaseEvent(self, e):
         pos = e.position().toPoint()
+        tab = next((k for r, k in getattr(self, "tabs", []) if r.contains(pos)), None)
+        if tab and e.button() == Qt.LeftButton:
+            self.win.store.set("habit_tab", tab)
+            return self.update()
         if e.button() == Qt.LeftButton and self.on_plus(pos):
             return QTimer.singleShot(0, self.win.add_habit)
         h, n = self.cup_at(pos)
         if h and e.button() == Qt.LeftButton:  # n번째 칸을 누르면 n잔. 이미 n잔이면 하나 줄인다
-            today = dt.date.today()
-            self.win.store.set_tick(h, today, n - 1 if self.win.store.tick(h, today) == n else n)
+            today, store = dt.date.today(), self.win.store
+            now = store.total(h, today)
+            want = n - 1 if now == n else n
+            store.add_week(h, today, want) if weekly(h) else store.set_tick(h, today, want)
             return
         h = self.at(pos)
         if not h or e.button() != Qt.LeftButton:
@@ -343,12 +368,16 @@ class Habits(QWidget):
         store, today = self.win.store, dt.date.today()
         v = store.tick(h, today)
         if h.get("how") == "check":
-            store.set_tick(h, today, 0 if v else 1)
+            if weekly(h):  # 이번 주에 한 번: 했으면 이번 주 기록을 비운다
+                store.add_week(h, today, 0 if store.total(h, today) else 1)
+            else:
+                store.set_tick(h, today, 0 if v else 1)
         elif h.get("how") == "number":
             box = QInputDialog(self.win)
             self.win.on_top(box)
             box.setWindowTitle(h["title"])
-            box.setLabelText(f"오늘 {h['title']} ({h.get('unit', '')})")
+            box.setLabelText(f"오늘 {h['title']} ({h.get('unit', '')})" +
+                             (f"\n이번 주 합 {store.total(h, today):,}/{h.get('goal', 1):,}" if weekly(h) else ""))
             box.setInputMode(QInputDialog.IntInput)
             box.setIntRange(0, 10_000_000)
             box.setIntValue(v)
@@ -363,13 +392,24 @@ class Habits(QWidget):
         if h:
             store, today = self.win.store, dt.date.today()
             if h.get("how") == "count":
-                m.addAction("하나 빼기", lambda: store.set_tick(h, today, max(0, store.tick(h, today) - 1)))
+                if weekly(h):
+                    m.addAction("하나 빼기", lambda: store.add_week(h, today, max(0, store.total(h, today) - 1)))
+                else:
+                    m.addAction("하나 빼기", lambda: store.set_tick(h, today, max(0, store.tick(h, today) - 1)))
             m.addAction("오늘 것 비우기", lambda: store.set_tick(h, today, 0))
+            if weekly(h):
+                m.addAction("이번 주 것 비우기", lambda: store.add_week(h, today, 0))
+                if store.done(h, store.total(h, today)):
+                    m.addAction("이번 주는 숨기기", lambda: store.hide_week(h, today))
             m.addSeparator()
             m.addAction("고치기", lambda: self.win.add_habit(h))
             m.addAction("지우기", lambda: store.remove(h["id"]))
             m.addSeparator()
         m.addAction("추가", self.win.add_habit)
+        today, store = dt.date.today(), self.win.store
+        hidden = [x for x in store.habits(today, hidden=True) if weekly(x) and x.get("hide") == store.period(x, today)[0].isoformat()]
+        if hidden:
+            m.addAction(f"숨긴 루틴 다시 보기 ({len(hidden)})", lambda: [store.hide_week(x, today, False) for x in hidden])
         m.addAction("이번 주 보기·전체 관리", self.win.edit_habits)
         m.exec(e.globalPos())
 
@@ -965,7 +1005,7 @@ class Window(QWidget):
             minute = (now.hour * 60 + now.minute + 29) // 30 * 30 if day == dt.date.today() else 9 * 60
         dialog = BlockEditor(self, None, day, min(minute, 23 * 60))
         if dialog.exec() and dialog.result_ and dialog.result_[0] == "once":
-            self.ask_overlap(day, dialog.result_[2], dialog.result_[3])
+            self.ask_overlap(dialog.result_[4], dialog.result_[2], dialog.result_[3])
 
     def edit_block(self, blk, day):
         from .dialogs import BlockEditor
@@ -973,7 +1013,24 @@ class Window(QWidget):
         if item:
             dialog = BlockEditor(self, item, day)
             if dialog.exec() and dialog.result_ and dialog.result_[0] == "once":
-                self.ask_overlap(day, dialog.result_[2], dialog.result_[3])
+                self.ask_overlap(dialog.result_[4], dialog.result_[2], dialog.result_[3])
+
+    def postpone(self, blk, day, days=1):
+        """블록을 다른 날로 미루기. 그날만 블록은 날짜만 바꾸고, 루틴은 이날을 빼고 그날에 한 번 넣는다."""
+        to = day + dt.timedelta(days)
+        if blk["source"] == "once":
+            item = self.store.one(blk["id"])
+            if not item:
+                return
+            self.store.put("once", dict({k: v for k, v in item.items() if k not in ("id", "kind")}, date=to.isoformat()), item["id"])
+        else:
+            item = self.store.one(blk["block"])
+            if not item:
+                return
+            self.store.change_day(day, item["id"], "skip")
+            self.store.put("once", {"date": to.isoformat(), "title": item["title"], "cat": item.get("cat"),
+                                    "start": blk.get("start", item["start"]), "end": blk.get("end", item["end"])})
+        self.ask_overlap(to, blk.get("start", 0), blk.get("end", 0))
 
     def delete_routine(self, blk):
         self.store.remove(blk["block"])
@@ -1027,6 +1084,8 @@ class Window(QWidget):
 
     def add_habit(self, habit=None):
         from .dialogs import QuickHabit
+        if habit is None and self.store.get("habit_tab", "day") == "week":
+            habit = {"per": "week"}  # 이번 주 탭에서 +: 주마다 루틴으로 시작
         QuickHabit(self, habit).exec()
         self.reload()
 

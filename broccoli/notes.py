@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWid
 
 from . import theme
 from .common import font, px
-from .store import hm, parse_hm
+from .store import hm, parse_hm, weekly
 
 WINDOW = 10  # 놓친 알림은 10분 안이면 띄운다 (켠 직후 등)
 
@@ -45,7 +45,9 @@ def triggers(store, day):
         except ValueError:
             at = 21 * 60
         for h in store.habits(day):
-            if h["id"] not in off and not store.done(h, store.tick(h, day)):
+            if weekly(h) and day != store.period(h, day)[1]:  # 주마다 루틴은 그 주 마지막 날에만 알린다
+                continue
+            if h["id"] not in off and not store.done(h, store.total(h, day)):
                 out.append((at, f"h|{h['id']}|{day}", "habit", h))
     return out
 
@@ -89,8 +91,11 @@ class Notes:
 
     def plus(self, card, h):
         day = dt.date.today()
-        v = self.store.tick(h, day)
-        self.store.set_tick(h, day, 0 if h.get("how") == "check" and v else (1 if h.get("how") == "check" else v + 1))
+        if weekly(h):
+            self.store.add_week(h, day, 1 if h.get("how") == "check" else self.store.total(h, day) + 1)
+        else:
+            v = self.store.tick(h, day)
+            self.store.set_tick(h, day, 0 if h.get("how") == "check" and v else (1 if h.get("how") == "check" else v + 1))
         card.close()
 
     def turn_off(self, card, how, t):
@@ -155,13 +160,14 @@ class Card(QWidget):
         kind, data = t[2], t[3]
         store, today = notes.store, dt.date.today()
         if kind == "habit":
-            v, goal = store.tick(data, today), max(1, data.get("goal", 1))
-            self.small = f"{store.get('note_habit_time', '21:00')} 루틴 알림"
+            v, goal = store.total(data, today), max(1, data.get("goal", 1))
+            when = "이번 주" if weekly(data) else "오늘"
+            self.small = f"{store.get('note_habit_time', '21:00')} 루틴 알림" + (" · 이번 주 마지막 날" if weekly(data) else "")
             if data.get("how") == "check":
-                self.title, self.sub = data["title"], "아직 안 했어요"
+                self.title, self.sub = data["title"], f"{when} 아직 안 했어요"
             else:
                 self.title = f"{data['title']} {v:,}/{goal:,}{data.get('unit', '')}"
-                self.sub = f"오늘 {goal - v:,}{data.get('unit', '')} 남았어요"
+                self.sub = f"{when} {goal - v:,}{data.get('unit', '')} 남았어요"
             self.cups = (v, goal) if data.get("how") == "count" and goal <= 12 else None
             self.color = self.win.t["accent"]
         else:

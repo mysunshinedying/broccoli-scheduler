@@ -12,8 +12,8 @@ android {
         applicationId = "com.mango.broccoli"  
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.4"
+        versionCode = 5
+        versionName = "1.0.5"
     }
 
     // 서명 키는 저장소에 두지 않는다. 빌드할 때 환경 변수로 넘긴다.

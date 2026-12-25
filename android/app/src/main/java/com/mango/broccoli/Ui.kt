@@ -277,31 +277,56 @@ fun NowCard(pal: Palette, nn: Pair<Blk?, Blk?>, minute: Int, colors: Map<String,
 
 fun left(m: Int) = if (m >= 60) "${m / 60}시간 ${m % 60}분 남음".replace(" 0분", "") else "${m}분 남음"
 
-/** 루틴 칩: 횟수는 누를 때마다 +1, 체크는 켜고 끄기, 숫자는 적기. 길게 누르면 하나 빼기·비우기 */
+/** 루틴 칩: 횟수는 누를 때마다 +1, 체크는 켜고 끄기, 숫자는 적기. 길게 누르면 하나 빼기·비우기.
+ *  위에 "오늘 루틴 / 이번 주 루틴" 탭 (PC 왼쪽 판과 같다). 주마다 루틴은 그 주의 합을 보여 준다. */
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun HabitChips(app: AppState, pal: Palette, day: LocalDate) {
     val store = app.store
-    val habits = remember(app.rev, day) { store.habits(day) }
-    if (habits.isEmpty()) return
+    var tab by remember { mutableStateOf(store.getString("habit_tab", "day")) }
+    val all = remember(app.rev, day) { store.habits(day) }
+    val hiddenCount = remember(app.rev, day) { store.habits(day, hidden = true).count { weekly(it) } - all.count { weekly(it) } }
+    if (all.isEmpty() && hiddenCount == 0) return
+    val week = tab == "week"
+    val habits = all.filter { weekly(it) == week }
     var number by remember { mutableStateOf<JSONObject?>(null) }
     var menu by remember { mutableStateOf<JSONObject?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        for ((k, text) in listOf("day" to "오늘 루틴", "week" to "이번 주 루틴")) {
+            val on = k == tab
+            Column(Modifier.clickable { tab = k; store.set("habit_tab", k) }) {
+                T(text, 13, if (on) pal.ink else pal.sub, 700)
+                Box(Modifier.padding(top = 3.dp).height(2.dp).width(if (on) 56.dp else 0.dp).background(c(pal.icon)))
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        if (week && hiddenCount > 0) T("숨긴 것 다시 보기 ($hiddenCount)", 12, pal.sub, modifier = Modifier.clickable {
+            store.habits(day, hidden = true).filter { weekly(it) && it.optString("hide") == store.period(it, day).first.toString() }.forEach { store.hideWeek(it, day, false) }
+            app.rev++
+        })
+    }
+    if (habits.isEmpty()) {
+        T(if (week) "주마다 루틴이 없어요. 루틴 탭에서 '주마다'로 넣어보세요." else "오늘 할 루틴이 없어요.", 12, pal.sub)
+    }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         for (h in habits) {
-            val v = remember(app.rev, day) { store.tick(h, day) }
+            val v = remember(app.rev, day) { store.total(h, day) }
             val done = store.done(h, v)
             val how = h.optString("how", "count")
             val goal = maxOf(1, h.optInt("goal", 1))
-            val text = when (how) {
-                "check" -> (if (done) "✓ " else "") + h.optString("title")
+            val text = when {
+                how == "check" -> (if (done) "✓ " else "") + h.optString("title")
+                week && done -> "✓ ${h.optString("title")} 완료"
                 else -> "${h.optString("title")} ${"%,d".format(v)}/${"%,d".format(goal)}${h.optString("unit")}"
             }
             Box(Modifier.clip(RoundedCornerShape(20.dp)).background(c(if (done) pal.accent else pal.body))
                 .border(1.dp, c(if (done) pal.accent else pal.line), RoundedCornerShape(20.dp))
                 .combinedClickable(onLongClick = { menu = h }) {
-                    when (how) {
-                        "check" -> store.setTick(h, day, if (v > 0) 0 else 1)
-                        "number" -> number = h
+                    when {
+                        how == "number" -> number = h
+                        week && how == "check" -> store.addWeek(h, day, if (v > 0) 0 else 1)
+                        week -> store.addWeek(h, day, v + 1)
+                        how == "check" -> store.setTick(h, day, if (v > 0) 0 else 1)
                         else -> store.setTick(h, day, v + 1)
                     }
                 }.padding(12.dp, 7.dp)) { T(text, 13, if (done) pal.onAccent else pal.ink, if (done) 700 else 500) }
@@ -311,15 +336,22 @@ fun HabitChips(app: AppState, pal: Palette, day: LocalDate) {
         var text by remember { mutableStateOf(store.tick(h, day).toString()) }
         fun save() { store.setTick(h, day, text.filter { it.isDigit() }.toIntOrNull() ?: 0); number = null }
         Panel(pal, h.optString("title"), { number = null }, buttons = { Btn(pal, "취소") { number = null }; Btn(pal, "저장", true) { save() } }) {
-            Field(pal, text, "오늘 ${h.optString("unit")}", number = true, done = { save() }) { text = it }
+            if (weekly(h)) T("이번 주 합 ${"%,d".format(store.total(h, day))}/${"%,d".format(maxOf(1, h.optInt("goal", 1)))}${h.optString("unit")}", 13, pal.sub)
+            Field(pal, text, "이날 ${h.optString("unit")}", number = true, done = { save() }) { text = it }
         }
     }
     menu?.let { h ->
         Panel(pal, h.optString("title"), { menu = null }, buttons = { Btn(pal, "닫기") { menu = null } }) {
-            if (h.optString("how") == "count") Btn(pal, "하나 빼기", modifier = Modifier.fillMaxWidth()) {
-                store.setTick(h, day, maxOf(0, store.tick(h, day) - 1)); menu = null
+            val wide = Modifier.fillMaxWidth()
+            if (h.optString("how") == "count") Btn(pal, "하나 빼기", modifier = wide) {
+                if (weekly(h)) store.addWeek(h, day, maxOf(0, store.total(h, day) - 1)) else store.setTick(h, day, maxOf(0, store.tick(h, day) - 1))
+                menu = null
             }
-            Btn(pal, "이날 것 비우기", modifier = Modifier.fillMaxWidth()) { store.setTick(h, day, 0); menu = null }
+            Btn(pal, "이날 것 비우기", modifier = wide) { store.setTick(h, day, 0); menu = null }
+            if (weekly(h)) {
+                Btn(pal, "이번 주 것 비우기", modifier = wide) { store.addWeek(h, day, 0); menu = null }
+                if (store.done(h, store.total(h, day))) Btn(pal, "이번 주는 숨기기", modifier = wide) { store.hideWeek(h, day); menu = null }
+            }
         }
     }
 }
@@ -402,22 +434,24 @@ fun EditOnce(app: AppState, pal: Palette, e: Edit, close: () -> Unit) {
     var cat by remember { mutableStateOf(old?.let { if (it.isNull("cat")) null else it.optString("cat") } ?: e.cat) }
     var problem by remember { mutableStateOf("") }
     var ask by remember { mutableStateOf<List<Blk>>(emptyList()) }
+    var date by remember { mutableStateOf(old?.optString("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() } ?: e.day) }
+    val context = LocalContext.current
     fun save() {
         if (title.isBlank()) { problem = "이름을 적어주세요."; return }
         if (end <= start) { problem = "끝나는 시간이 시작보다 늦어야 해요."; return }
-        val data = JSONObject().put("date", e.day.toString()).put("title", title.trim()).put("cat", cat ?: JSONObject.NULL)
+        val data = JSONObject().put("date", date.toString()).put("title", title.trim()).put("cat", cat ?: JSONObject.NULL)
             .put("start", start).put("end", end)
         if (old?.has("from_cal") == true) {  // 캘린더에서 가져온 블록: 분류를 안 고르면 캘린더 색을 그대로
             data.put("from_cal", old.optString("from_cal"))
             if (cat == null && !old.isNull("calcat")) data.put("calcat", old.optInt("calcat"))
         }
         store.put("once", data, e.id)
-        val hits = store.overlapped(e.day, start, end)
+        val hits = store.overlapped(date, start, end)
         if (hits.isEmpty()) close() else ask = hits
     }
     if (ask.isNotEmpty()) {
         AskOverlap(pal, ask, store.getString("overlap", "push")) { choice ->
-            if (choice != null) store.choose(e.day, ask.mapNotNull { it.block }, choice)
+            if (choice != null) store.choose(date, ask.mapNotNull { it.block }, choice)
             close()
         }
         return
@@ -440,6 +474,13 @@ fun EditOnce(app: AppState, pal: Palette, e: Edit, close: () -> Unit) {
             TimeBtn(pal, start) { val len = end - start; start = it; end = minOf(DAY, it + len) }
             T("~", 15, pal.ink)
             TimeBtn(pal, end, end = true) { end = it }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {  // 날짜: 다른 날로 옮기기·미루기
+            Pick(pal, "${date.monthValue}/${date.dayOfMonth}(${WEEK[date.week()]})", true) {
+                DatePickerDialog(context, { _, y, m, dd -> date = LocalDate.of(y, m + 1, dd) }, date.year, date.monthValue - 1, date.dayOfMonth).show()
+            }
+            Pick(pal, "내일", false) { date = e.day.plusDays(1) }
+            Pick(pal, "+1주", false) { date = e.day.plusDays(7) }
         }
         CatChips(app, pal, cat) { cat = it }
         if (problem.isNotEmpty()) T(problem, 13, pal.red)
@@ -485,7 +526,23 @@ fun AskOverlap(pal: Palette, hits: List<Blk>, base: String, done: (String?) -> U
 @Composable
 fun BlockActions(app: AppState, pal: Palette, day: LocalDate, b: Blk, edit: (Edit) -> Unit, close: () -> Unit) {
     val store = app.store
+    val context = LocalContext.current
     var moving by remember { mutableStateOf(false) }
+    /** 다른 날로: 그날만 블록은 날짜만 바꾸고, 루틴은 이날을 빼고 그날에 한 번 넣는다 (PC postpone과 같다) */
+    fun moveTo(to: LocalDate) {
+        if (b.source == "once") {
+            val item = store.one(b.id) ?: return
+            val data = JSONObject(item.toString()).put("date", to.toString()); data.remove("id"); data.remove("kind")
+            store.put("once", data, b.id)
+        } else {
+            val item = store.one(b.block!!) ?: return
+            store.changeDay(day, b.block, "skip")
+            store.put("once", JSONObject().put("date", to.toString()).put("title", item.optString("title"))
+                .put("cat", if (item.isNull("cat")) JSONObject.NULL else item.optString("cat")).put("start", b.start).put("end", b.end), null)
+        }
+        close()
+    }
+    fun pickDay() = DatePickerDialog(context, { _, y, m, dd -> moveTo(LocalDate.of(y, m + 1, dd)) }, day.year, day.monthValue - 1, day.dayOfMonth).show()
     if (moving) {
         var start by remember { mutableIntStateOf(b.start) }
         var end by remember { mutableIntStateOf(b.end) }
@@ -506,10 +563,14 @@ fun BlockActions(app: AppState, pal: Palette, day: LocalDate, b: Blk, edit: (Edi
         val wide = Modifier.fillMaxWidth()
         if (b.source == "once") {
             Btn(pal, "고치기", modifier = wide) { close(); edit(Edit(day, b.id, b.start, b.end)) }
+            Btn(pal, "내일로 미루기", modifier = wide) { moveTo(day.plusDays(1)) }
+            Btn(pal, "다른 날로 옮기기", modifier = wide) { pickDay() }
             Btn(pal, "지우기", danger = true, modifier = wide) { store.remove(b.id); close() }
         } else {
             Btn(pal, "이날만 시간 바꾸기", modifier = wide) { moving = true }
             Btn(pal, "이날만 빼기", modifier = wide) { store.changeDay(day, b.block!!, "skip"); close() }
+            Btn(pal, "내일로 미루기", modifier = wide) { moveTo(day.plusDays(1)) }
+            Btn(pal, "다른 날로 옮기기", modifier = wide) { pickDay() }
             if (b.was != null || b.cut) Btn(pal, "이날은 겹쳐 두기 (밀거나 자르지 않기)", modifier = wide) { store.changeDay(day, b.block!!, "keep"); close() }
             Btn(pal, "주간 루틴 고치기", modifier = wide) { close(); app.editRoutine = b.block; app.tab = 1 }
         }
@@ -647,27 +708,29 @@ fun HabitsScreen(app: AppState, pal: Palette) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp, 14.dp, 16.dp, 90.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             T("루틴", 20, pal.ink, 700)
-            T("물 마시기처럼 매일 하는 작은 것들. 오늘 화면에서 눌러 채워요.", 13, pal.sub)
+            T("물 마시기처럼 매일, 운동 주 3번처럼 주마다 하는 작은 것들. 오늘 화면에서 눌러 채워요.", 13, pal.sub)
             if (habits.isEmpty()) T("아직 없어요. + 를 눌러 넣어보세요.", 14, pal.sub, modifier = Modifier.padding(top = 20.dp))
             for (h in habits) {
                 val goal = maxOf(1, h.optInt("goal", 1)); val how = h.optString("how", "count")
                 Column(Modifier.fillMaxWidth().clip(R8).border(1.dp, c(pal.line), R8).clickable { editing = h.getString("id") }.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         T(h.optString("title"), 15, pal.ink, 700, Modifier.weight(1f), lines = 1)
-                        T(when (how) { "check" -> "한 번 체크"; "number" -> "목표 ${"%,d".format(goal)}${h.optString("unit")}"; else -> "하루 ${goal}${h.optString("unit")}" }, 12, pal.sub)
+                        val per = if (weekly(h)) "주" else "하루"
+                        T(when (how) { "check" -> if (weekly(h)) "주에 한 번" else "한 번 체크"; "number" -> "$per 목표 ${"%,d".format(goal)}${h.optString("unit")}"; else -> "$per ${goal}${h.optString("unit")}" } +
+                            if (weekly(h)) " · ${WEEK[h.optInt("start", 0)]}부터 · 이번 주 ${"%,d".format(store.total(h, today))}" else "", 12, pal.sub)
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {  // 이번 주
                         for (d in 0..6) {
                             val date = monday.plusDays(d.toLong())
                             val v = remember(app.rev) { store.tick(h, date) }
-                            val on = h.optJSONArray("days")?.let { a -> (0 until a.length()).any { a.getInt(it) == d } } ?: true
-                            val done = store.done(h, v)
+                            val on = weekly(h) || (h.optJSONArray("days")?.let { a -> (0 until a.length()).any { a.getInt(it) == d } } ?: true)
+                            val done = if (weekly(h)) v > 0 else store.done(h, v)
                             Column(Modifier.weight(1f).clip(R6).background(c(when { !on || date > today -> pal.body; done -> pal.accent; v > 0 -> pal.soft; else -> pal.body }))
                                 .border(1.dp, c(if (date == today) pal.icon else pal.grid), R6).padding(vertical = 4.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 T(WEEK[d], 11, pal.sub)
-                                T(if (!on) "·" else if (date > today) "" else if (how == "check") (if (done) "✓" else "") else "$v", 12,
+                                T(if (!on) "·" else if (date > today) "" else if (how == "check" || weekly(h)) (if (done) "✓" else "") else "$v", 12,
                                     if (done) pal.onAccent else pal.ink, 700)
                             }
                         }
@@ -691,12 +754,14 @@ fun HabitEditor(app: AppState, pal: Palette, id: String?, close: () -> Unit) {
     var goal by remember { mutableStateOf((old?.optInt("goal", 8) ?: 8).toString()) }
     var unit by remember { mutableStateOf(old?.optString("unit") ?: "잔") }
     var days by remember { mutableStateOf(old?.optJSONArray("days")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: (0..6).toSet()) }
+    var per by remember { mutableStateOf(if (old != null && weekly(old)) "week" else "day") }
+    var start by remember { mutableIntStateOf(old?.optInt("start", 0) ?: 0) }
     fun save() {
         if (title.isBlank()) return
         val data = JSONObject(old?.toString() ?: "{}").put("title", title.trim()).put("how", how)
             .put("goal", if (how == "check") 1 else maxOf(1, goal.filter { it.isDigit() }.toIntOrNull() ?: 1))
             .put("unit", if (how == "check") "" else unit.trim()).put("days", JSONArray(days.sorted().ifEmpty { (0..6).toList() }))
-            .put("order", old?.optInt("order") ?: store.habits().size)
+            .put("order", old?.optInt("order") ?: store.habits().size).put("per", per).put("start", start)
         store.put("habit", data, id)
         close()
     }
@@ -716,9 +781,21 @@ fun HabitEditor(app: AppState, pal: Palette, id: String?, close: () -> Unit) {
             Field(pal, goal, "8", number = true, modifier = Modifier.width(110.dp)) { goal = it }
             Field(pal, unit, "잔, 보", modifier = Modifier.width(90.dp)) { unit = it }
         }
-        T("요일", 13, pal.ink, 700)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            for (d in 0..6) Pick(pal, WEEK[d], d in days) { days = if (d in days) days - d else days + d }
+        T("주기", 13, pal.ink, 700)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pick(pal, "매일", per == "day") { per = "day" }
+            Pick(pal, "주마다", per == "week") { per = "week" }
+        }
+        if (per == "day") {
+            T("요일", 13, pal.ink, 700)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (d in 0..6) Pick(pal, WEEK[d], d in days) { days = if (d in days) days - d else days + d }
+            }
+        } else {
+            T("한 주 시작 요일 · ${WEEK[start]}~${WEEK[(start + 6) % 7]} 동안 목표를 채워요", 13, pal.ink, 700)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                for (d in 0..6) Pick(pal, WEEK[d], d == start) { start = d }
+            }
         }
     }
 }
